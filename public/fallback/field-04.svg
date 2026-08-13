@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="t d">
+  <title id="t">Lunar Archive</title><desc id="d">Near-black field with a silver orbital form.</desc>
+  <defs><radialGradient id="a" cx="55%" cy="46%" r="60%"><stop stop-color="#32343d"/><stop offset=".4" stop-color="#121319"/><stop offset="1" stop-color="#050506"/></radialGradient></defs>
+  <rect width="1920" height="1080" fill="url(#a)"/><ellipse cx="1080" cy="510" rx="540" ry="220" transform="rotate(-18 1080 510)" fill="none" stroke="#e7e4dc" stroke-opacity=".3" stroke-width="2"/><circle cx="750" cy="615" r="58" fill="#d8d5cd" fill-opacity=".52"/><g fill="#f3f0e7" fill-opacity=".42"><circle cx="220" cy="180" r="2"/><circle cx="1510" cy="205" r="2"/><circle cx="1640" cy="720" r="1.5"/><circle cx="375" cy="860" r="1.5"/></g>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="t d">
+  <title id="t">Violet Static</title><desc id="d">Deep violet haze with a soft luminous rectangle.</desc>
+  <defs><radialGradient id="a" cx="35%" cy="28%" r="95%"><stop stop-color="#624b77"/><stop offset=".42" stop-color="#251a31"/><stop offset="1" stop-color="#08070a"/></radialGradient><filter id="b"><feGaussianBlur stdDeviation="45"/></filter></defs>
+  <rect width="1920" height="1080" fill="url(#a)"/><rect x="280" y="185" width="780" height="540" rx="2" fill="#c8b6d0" fill-opacity=".16" filter="url(#b)"/><path d="M0 930c380-125 610-70 900 10s610 75 1020-100" fill="none" stroke="#f2e9ee" stroke-opacity=".14" stroke-width="2"/>
+</svg>

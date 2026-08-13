@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="t d">
+  <title id="t">Green Frequency</title><desc id="d">A soft green field with organic contour lines.</desc>
+  <defs><radialGradient id="a" cx="28%" cy="64%" r="90%"><stop stop-color="#527c67"/><stop offset=".45" stop-color="#173b31"/><stop offset="1" stop-color="#07100e"/></radialGradient></defs>
+  <rect width="1920" height="1080" fill="url(#a)"/><g fill="none" stroke="#e4eadf" stroke-opacity=".16"><path d="M-60 720c320-300 530-280 780-38s480 250 760 30 390-110 520-12"/><path d="M-20 790c330-290 530-250 760-28s480 238 770 18 360-80 450-15"/><path d="M20 860c315-260 500-205 725-5s470 210 770 4 330-45 405 12"/></g><circle cx="530" cy="650" r="235" fill="none" stroke="#dae7d9" stroke-opacity=".12"/>
+</svg>

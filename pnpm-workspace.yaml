@@ -1,0 +1,5 @@
+onlyBuiltDependencies:
+  - "@node-rs/argon2"
+  - "@prisma/engines"
+  - "prisma"
+  - "sharp"

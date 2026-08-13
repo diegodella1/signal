@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="t d">
+  <title id="t">Ultramarine Interval</title><desc id="d">Abstract deep blue field with a pale circular signal.</desc>
+  <defs><radialGradient id="a" cx="72%" cy="22%" r="72%"><stop stop-color="#456f8d"/><stop offset=".34" stop-color="#152d45"/><stop offset="1" stop-color="#080d14"/></radialGradient><filter id="n"><feTurbulence baseFrequency=".7" numOctaves="3" seed="7"/><feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 .13 0"/></filter></defs>
+  <rect width="1920" height="1080" fill="url(#a)"/><circle cx="1435" cy="255" r="212" fill="none" stroke="#dbe8ec" stroke-opacity=".38" stroke-width="2"/><path d="M-80 870C420 620 760 1040 1290 748c220-122 430-98 710 44" fill="none" stroke="#e9ebe5" stroke-opacity=".14" stroke-width="3"/><rect width="1920" height="1080" filter="url(#n)" opacity=".33"/>
+</svg>

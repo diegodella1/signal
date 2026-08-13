@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-labelledby="t d">
+  <title id="t">Vermilion Index</title><desc id="d">Dark red planes crossed by a narrow bright line.</desc>
+  <defs><linearGradient id="a" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#080707"/><stop offset=".55" stop-color="#2a120f"/><stop offset="1" stop-color="#8f3322"/></linearGradient><filter id="n"><feTurbulence baseFrequency=".45" numOctaves="2" seed="11"/><feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 .12 0"/></filter></defs>
+  <rect width="1920" height="1080" fill="url(#a)"/><path d="M1240-50 950 1130" stroke="#ff6841" stroke-width="5" stroke-opacity=".78"/><path d="M1285-50 995 1130" stroke="#f4e9d8" stroke-width="1" stroke-opacity=".22"/><rect width="1920" height="1080" filter="url(#n)" opacity=".4"/>
+</svg>

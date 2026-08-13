@@ -1,0 +1,17 @@
+import { describe, expect, it } from "vitest";
+import { getStationSettings, updateStationSettings } from "@/lib/station/settings";
+
+describe("station settings", () => {
+  it("versions editorial and voice changes independently", async () => {
+    const before = await getStationSettings();
+    const editorial = await updateStationSettings({
+      newsWriterPrompt: `${before.newsWriterPrompt} Preserve a clear international dateline.`,
+    });
+    expect(editorial.editorialPromptVersion).toBe(before.editorialPromptVersion + 1);
+    expect(editorial.ttsInstructionsVersion).toBe(before.ttsInstructionsVersion);
+
+    const voice = await updateStationSettings({ ttsVoice: before.ttsVoice === "cedar" ? "marin" : "cedar" });
+    expect(voice.ttsInstructionsVersion).toBe(before.ttsInstructionsVersion + 1);
+    expect(voice.editorialPromptVersion).toBe(editorial.editorialPromptVersion);
+  });
+});

@@ -1,0 +1,73 @@
+name: signal
+
+x-runtime: &runtime
+  image: signal-radio:latest
+  restart: unless-stopped
+  env_file: .env.production
+  init: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  tmpfs:
+    - /tmp:size=128m,mode=1777
+
+services:
+  app:
+    <<: *runtime
+    build:
+      context: .
+      target: runner
+      args:
+        NEXT_PUBLIC_SITE_URL: https://signal.diegodella.ar
+        NEXT_PUBLIC_ANALYTICS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:3464:3000"
+    networks:
+      - signal-internal
+      - supabase
+      - coolify
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.routers.signal.rule: Host(`signal.diegodella.ar`)
+      traefik.http.routers.signal.entrypoints: http
+      traefik.http.services.signal.loadbalancer.server.port: "3000"
+
+  cron:
+    <<: *runtime
+    command: ["node", "scripts/cron-runner.mjs"]
+    environment:
+      CRON_BASE_URL: http://app:3000
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - signal-internal
+
+  migrate:
+    image: signal-radio-migrate:latest
+    build:
+      context: .
+      target: migrate
+    env_file: .env.production
+    networks:
+      - supabase
+    profiles: ["release"]
+
+networks:
+  signal-internal:
+    internal: true
+  supabase:
+    name: supabase_default
+    external: true
+  coolify:
+    name: coolify
+    external: true
