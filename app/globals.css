@@ -380,6 +380,8 @@ h2[id], h3[id] { scroll-margin-top: 5rem; }
   text-shadow: 0 1px 18px rgba(0, 0, 0, 0.72);
 }
 
+.archive-label { grid-column: 1; }
+
 .archive-index,
 .visual-caption-label,
 .eyebrow {
@@ -415,6 +417,7 @@ h2[id], h3[id] { scroll-margin-top: 5rem; }
 }
 
 .visual-caption {
+  grid-column: 2;
   justify-self: end;
   display: grid;
   justify-items: end;
@@ -1238,6 +1241,7 @@ button:not(:disabled):hover, a:hover { filter: brightness(1.14); }
   .station-rule { display: none; }
   .station-metadata { gap: clamp(1rem, 4vw, 2rem); }
   .archive-label, .visual-caption { max-width: 100%; }
+  .station-metadata > .visual-caption:only-child { grid-column: 1 / -1; }
   .broadcast-strip { grid-template-columns: auto minmax(0, 1fr); gap: 0.55rem; }
   .transport { grid-column: 1; grid-row: 1; }
   .signal-ticker { grid-column: 2; grid-row: 1; }
@@ -1283,6 +1287,236 @@ button:not(:disabled):hover, a:hover { filter: brightness(1.14); }
   .volume { width: 3rem; }
   .signal-ticker-label { padding-right: 0.45rem; font-size: 0.82rem; }
   .editorial-card { grid-row: 2; width: 100%; }
+}
+
+/* Ten-foot UI: preserve title/action-safe zones and scale with the physical display. */
+@media (min-width: 1100px) and (min-height: 650px) {
+  .signal-player {
+    --tv-safe-x: clamp(4.75rem, 5vw, 12rem);
+    --tv-safe-y: clamp(2.75rem, 5vh, 7rem);
+    --hud-glass: rgba(9, 9, 9, 0.7);
+    width: 100vw;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .visual-scrim {
+    background:
+      linear-gradient(to bottom, rgba(9, 9, 9, 0.34) 0%, rgba(9, 9, 9, 0.04) 38%, rgba(9, 9, 9, 0.08) 58%, rgba(9, 9, 9, 0.82) 100%),
+      linear-gradient(to right, rgba(9, 9, 9, 0.38), transparent 44%);
+  }
+
+  .station-chrome {
+    min-height: 0;
+    height: 100%;
+    padding:
+      max(var(--tv-safe-y), env(safe-area-inset-top))
+      max(var(--tv-safe-x), env(safe-area-inset-right))
+      calc(max(var(--tv-safe-y), env(safe-area-inset-bottom)) + clamp(9rem, 14vh, 18rem))
+      max(var(--tv-safe-x), env(safe-area-inset-left));
+    gap: clamp(1.5rem, 2.4vh, 3.5rem);
+  }
+
+  .station-brand { gap: clamp(1rem, 1.25vw, 2.5rem); }
+
+  .station-beacon {
+    width: clamp(2.5rem, 2.35vw, 5rem);
+    height: clamp(2.5rem, 2.35vw, 5rem);
+  }
+
+  .station-beacon i,
+  .station-live i {
+    width: clamp(0.45rem, 0.42vw, 0.9rem);
+    height: clamp(0.45rem, 0.42vw, 0.9rem);
+  }
+
+  .wordmark {
+    font-size: clamp(1.75rem, 1.65vw, 3.75rem);
+    letter-spacing: 0.32em;
+  }
+
+  .station-rule { width: clamp(6rem, 10vw, 20rem); }
+
+  .station-live {
+    gap: clamp(0.75rem, 0.8vw, 1.6rem);
+    min-height: clamp(3rem, 4.8vh, 6rem);
+    padding: clamp(0.65rem, 0.8vh, 1.25rem) clamp(1.2rem, 1.25vw, 2.5rem);
+    font-size: clamp(0.75rem, 0.7vw, 1.5rem);
+    border-width: 2px;
+  }
+
+  .weather-hud,
+  .fx-hud {
+    top: calc(max(var(--tv-safe-y), env(safe-area-inset-top)) + clamp(4.5rem, 7vh, 9rem));
+  }
+
+  .weather-hud { left: max(var(--tv-safe-x), env(safe-area-inset-left)); }
+
+  .weather-hud-current { gap: clamp(1rem, 1vw, 2rem); }
+
+  .weather-hud-current svg {
+    width: clamp(2.25rem, 2.1vw, 4.5rem);
+    height: clamp(2.25rem, 2.1vw, 4.5rem);
+  }
+
+  .weather-hud-current span { font-size: clamp(1.25rem, 1.2vw, 2.5rem); }
+  .weather-hud-current strong { font-size: clamp(2.25rem, 2.15vw, 4.75rem); }
+
+  .fx-hud {
+    right: max(var(--tv-safe-x), env(safe-area-inset-right));
+    gap: clamp(1.25rem, 1.5vw, 3rem);
+    max-width: min(68rem, 64vw);
+  }
+
+  .fx-hud-label {
+    gap: clamp(0.7rem, 0.7vw, 1.4rem);
+    font-size: clamp(0.9rem, 0.82vw, 1.75rem);
+  }
+
+  .fx-hud-label svg {
+    width: clamp(1.75rem, 1.55vw, 3.25rem);
+    height: clamp(1.75rem, 1.55vw, 3.25rem);
+  }
+
+  .fx-hud-rates { gap: clamp(1.25rem, 1.5vw, 3rem); }
+  .fx-hud-rates span { font-size: clamp(1rem, 1vw, 2rem); }
+  .fx-hud-rates b { font-size: clamp(0.85rem, 0.82vw, 1.7rem); }
+
+  .station-metadata { gap: clamp(4rem, 8vw, 16rem); }
+
+  .archive-label,
+  .visual-caption { max-width: min(48rem, 42vw); }
+
+  .archive-index,
+  .visual-caption-label,
+  .eyebrow { font-size: clamp(0.78rem, 0.72vw, 1.5rem); }
+
+  .track-title,
+  .visual-title {
+    margin-top: clamp(0.4rem, 0.5vh, 1rem);
+    font-size: clamp(2.25rem, 2.35vw, 5rem);
+  }
+
+  .track-artist,
+  .visual-creator {
+    margin-top: clamp(0.55rem, 0.65vh, 1.2rem);
+    font-size: clamp(0.8rem, 0.72vw, 1.5rem);
+  }
+
+  .track-credit,
+  .visual-credit {
+    margin-top: clamp(0.3rem, 0.4vh, 0.8rem);
+    font-size: clamp(0.78rem, 0.68vw, 1.4rem);
+    line-height: 1.42;
+  }
+
+  .visual-caption {
+    padding-right: clamp(1rem, 1vw, 2rem);
+    border-right-width: 2px;
+  }
+
+  .broadcast-strip {
+    right: max(var(--tv-safe-x), env(safe-area-inset-right));
+    bottom: max(var(--tv-safe-y), env(safe-area-inset-bottom));
+    left: max(var(--tv-safe-x), env(safe-area-inset-left));
+    gap: clamp(1.25rem, 1.5vw, 3rem);
+  }
+
+  .transport {
+    gap: clamp(0.7rem, 0.75vw, 1.4rem);
+    width: clamp(19rem, 19vw, 38rem);
+    max-width: none;
+    min-height: clamp(4.25rem, 6vh, 8rem);
+    padding: clamp(0.3rem, 0.4vw, 0.75rem) clamp(1rem, 1.1vw, 2.25rem) clamp(0.3rem, 0.4vw, 0.75rem) clamp(0.3rem, 0.4vw, 0.75rem);
+    border-width: 2px;
+  }
+
+  .transport:hover,
+  .transport:focus-within {
+    width: clamp(19rem, 19vw, 38rem);
+    padding-right: clamp(1rem, 1.1vw, 2.25rem);
+  }
+
+  .transport-details {
+    gap: clamp(0.7rem, 0.75vw, 1.4rem);
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+  }
+
+  .transport .icon-button {
+    width: clamp(3.55rem, 3.2vw, 6.5rem);
+    height: clamp(3.55rem, 3.2vw, 6.5rem);
+    border-width: 2px;
+  }
+
+  .transport .icon-button svg {
+    width: clamp(1.35rem, 1.2vw, 2.5rem);
+    height: clamp(1.35rem, 1.2vw, 2.5rem);
+  }
+
+  .transport-state {
+    min-width: clamp(4.75rem, 4.5vw, 9rem);
+    gap: clamp(0.12rem, 0.16vw, 0.35rem);
+  }
+
+  .transport-state span { font-size: clamp(0.6rem, 0.55vw, 1.15rem); }
+  .transport-state strong { font-size: clamp(0.78rem, 0.7vw, 1.5rem); }
+  .volume { width: clamp(6rem, 6vw, 12rem); }
+
+  .signal-ticker { min-height: clamp(4.25rem, 6vh, 8rem); }
+
+  .signal-ticker-label {
+    padding-right: clamp(0.9rem, 1vw, 2rem);
+    font-size: clamp(1.1rem, 1vw, 2.1rem);
+    border-right-width: 2px;
+  }
+
+  .signal-ticker-item {
+    gap: clamp(0.8rem, 0.9vw, 1.8rem);
+    margin-left: clamp(1rem, 1.25vw, 2.5rem);
+    padding-right: clamp(2.5rem, 3vw, 6rem);
+    border-left-width: 2px;
+  }
+
+  .signal-ticker-item b { font-size: clamp(0.78rem, 0.7vw, 1.5rem); }
+  .signal-ticker-item > span { font-size: clamp(1.75rem, 1.65vw, 3.5rem); }
+
+  .editorial-card {
+    width: min(76rem, 72vw);
+    margin-left: clamp(2rem, 5vw, 10rem);
+  }
+
+  .editorial-card h2 { font-size: clamp(4rem, 6vw, 12rem); }
+
+  .caption-line {
+    max-width: 48ch;
+    font-size: clamp(1.2rem, 1.15vw, 2.4rem);
+  }
+
+  .caption-toggle {
+    min-width: 3.5rem;
+    min-height: 3.5rem;
+    font-size: clamp(0.85rem, 0.78vw, 1.6rem);
+  }
+
+  .status-toast {
+    top: calc(max(var(--tv-safe-y), env(safe-area-inset-top)) + clamp(9rem, 14vh, 18rem));
+    right: max(var(--tv-safe-x), env(safe-area-inset-right));
+    max-width: min(34rem, 38vw);
+    padding: clamp(1rem, 1vw, 2rem) clamp(1.25rem, 1.25vw, 2.5rem);
+    font-size: clamp(0.9rem, 0.82vw, 1.7rem);
+  }
+
+  button:focus-visible,
+  input:focus-visible {
+    outline-width: 4px;
+    outline-offset: 6px;
+  }
+}
+
+@media (min-width: 1100px) and (max-width: 1450px) and (min-height: 650px) {
+  .fx-hud-rates span:nth-child(n + 5) { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

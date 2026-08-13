@@ -76,6 +76,49 @@ test("global visual renders as one settled layer", async ({ page }) => {
   await expect(page.locator('[data-visual-layer="outgoing"]')).toHaveCount(0);
 });
 
+test("TV layout keeps readable controls and metadata inside overscan-safe bounds", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "TV breakpoints are covered once by the desktop browser project.");
+
+  const televisionViewports = [
+    { label: "720p", width: 1280, height: 720 },
+    { label: "1080p", width: 1920, height: 1080 },
+    { label: "4K", width: 3840, height: 2160 },
+  ];
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".signal-player")).toBeVisible({ timeout: 30_000 });
+
+  for (const viewport of televisionViewports) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
+    const [brand, live, strip, play] = await Promise.all([
+      page.locator(".station-brand").boundingBox(),
+      page.locator(".station-live").boundingBox(),
+      page.locator(".broadcast-strip").boundingBox(),
+      page.getByRole("button", { name: "Play SIGNAL" }).boundingBox(),
+    ]);
+    expect(brand?.x, `${viewport.label} brand safe area`).toBeGreaterThanOrEqual(viewport.width * 0.04);
+    expect(live ? viewport.width - live.x - live.width : 0, `${viewport.label} live safe area`).toBeGreaterThanOrEqual(viewport.width * 0.04);
+    expect(strip?.x, `${viewport.label} transport safe area`).toBeGreaterThanOrEqual(viewport.width * 0.04);
+    expect(strip ? viewport.height - strip.y - strip.height : 0, `${viewport.label} bottom safe area`).toBeGreaterThanOrEqual(viewport.height * 0.04);
+    expect(play?.width, `${viewport.label} play width`).toBeGreaterThanOrEqual(56);
+    expect(play?.height, `${viewport.label} play height`).toBeGreaterThanOrEqual(56);
+
+    const styles = await page.evaluate(() => ({
+      credit: Number.parseFloat(getComputedStyle(document.querySelector(".visual-credit")!).fontSize),
+      headline: Number.parseFloat(getComputedStyle(document.querySelector(".signal-ticker-item > span")!).fontSize),
+      detailsOpacity: Number.parseFloat(getComputedStyle(document.querySelector(".transport-details")!).opacity),
+      detailsVisibility: getComputedStyle(document.querySelector(".transport-details")!).visibility,
+    }));
+    expect(styles.credit, `${viewport.label} credit size`).toBeGreaterThanOrEqual(12);
+    expect(styles.headline, `${viewport.label} headline size`).toBeGreaterThanOrEqual(28);
+    expect(styles.detailsOpacity, `${viewport.label} transport opacity`).toBe(1);
+    expect(styles.detailsVisibility, `${viewport.label} transport visibility`).toBe("visible");
+  }
+});
+
 test("owner can sign in and reorder the station", async ({ page }) => {
   await page.goto("/admin/login");
   await page.getByLabel("Password").fill("this-is-a-valid-test-password");
