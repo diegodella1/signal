@@ -3,12 +3,15 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { ServiceError } from "@/lib/api/errors";
 import { listAudit } from "@/lib/admin/audit";
+import { rebuildGlobalBroadcast } from "@/lib/broadcast/planner";
 import { getPrisma } from "@/lib/db/client";
 import { mapEditorial, mapTrack, mapVisual } from "@/lib/db/mappers";
 import { demoCulture, demoNews, demoTracks, demoVisuals } from "@/lib/demo/fixtures";
 import { demoFeatureFlags } from "@/lib/demo/runtime";
 import type { EditorialCandidate, Track, VisualAsset } from "@/lib/domain/types";
+import type { AdminEditorialItem } from "@/lib/news/types";
 import { isDemoMode } from "@/lib/env";
+import { assertEditorialCanPublish } from "@/lib/editorial/publication";
 import type { ImportedTrack, ImportedVisual } from "@/lib/providers/types";
 import { canActivateTrack, canDisplayVisual } from "@/lib/rights/gates";
 import { visualImageIsAvailable } from "@/lib/visuals/delivery";
@@ -62,7 +65,7 @@ export async function adminDashboard() {
     };
   }
   const prisma = getPrisma();
-  const [tracks, activeTracks, visuals, safeVisuals, editorial, publishedEditorial, flags, jobs, audit, settings] =
+  const [tracks, activeTracks, visuals, safeVisuals, editorial, publishedEditorial, newsFeeds, activeNewsFeeds, flags, jobs, audit, settings] =
     await Promise.all([
       prisma.track.count(),
       prisma.track.count({ where: { active: true } }),
@@ -70,6 +73,8 @@ export async function adminDashboard() {
       prisma.visualAsset.count({ where: { safeForDisplay: true } }),
       prisma.editorialItem.count(),
       prisma.editorialItem.count({ where: { status: "PUBLISHED" } }),
+      prisma.newsFeed.count(),
+      prisma.newsFeed.count({ where: { active: true } }),
       prisma.featureFlag.findMany({ orderBy: { key: "asc" } }),
       prisma.jobRun.findMany({ orderBy: { startedAt: "desc" }, take: 12 }),
       listAudit(12),
@@ -77,7 +82,7 @@ export async function adminDashboard() {
     ]);
   return {
     mode: "production",
-    counts: { tracks, activeTracks, visuals, safeVisuals, editorial, publishedEditorial },
+    counts: { tracks, activeTracks, visuals, safeVisuals, editorial, publishedEditorial, newsFeeds, activeNewsFeeds },
     flags: Object.fromEntries(flags.map((flag) => [flag.key, flag.enabled])),
     settings,
     jobs: jobs.map((job) => ({ ...job, startedAt: job.startedAt.toISOString(), finishedAt: job.finishedAt?.toISOString() ?? null })),
@@ -183,13 +188,50 @@ export async function updateAdminVisual(id: string, patch: VisualPatch) {
 }
 
 export async function listAdminEditorial() {
-  if (isDemoMode()) return demoCatalog.editorial;
+  if (isDemoMode()) return demoCatalog.editorial.map((item): AdminEditorialItem => ({
+    ...item,
+    sources: (item.sourceUrls ?? []).map((url, index) => ({
+      id: `${item.id}-${index}`,
+      publisher: "SIGNAL fixture",
+      title: item.title,
+      url,
+      publishedAt: null,
+      retrievedAt: item.validFrom,
+    })),
+    automationDecision: { profileFit: null, profileReason: null },
+  }));
   const rows = await getPrisma().editorialItem.findMany({
-    include: { primaryVisual: true, audioAssets: { orderBy: { createdAt: "desc" }, take: 1 } },
+    include: {
+      primaryVisual: true,
+      audioAssets: { orderBy: { createdAt: "desc" }, take: 1 },
+      sources: { include: { sourceDocument: true } },
+    },
     orderBy: { createdAt: "desc" },
     take: 250,
   });
-  return rows.map(mapEditorial);
+  return rows.map((row): AdminEditorialItem => {
+    const components = row.scoreComponents && typeof row.scoreComponents === "object" && !Array.isArray(row.scoreComponents)
+      ? row.scoreComponents as Record<string, unknown>
+      : {};
+    const profile = components.editorialProfile && typeof components.editorialProfile === "object" && !Array.isArray(components.editorialProfile)
+      ? components.editorialProfile as Record<string, unknown>
+      : {};
+    return {
+      ...mapEditorial(row),
+      sources: row.sources.map(({ sourceDocument }) => ({
+        id: sourceDocument.id,
+        publisher: sourceDocument.publisher,
+        title: sourceDocument.title,
+        url: sourceDocument.canonicalUrl,
+        publishedAt: sourceDocument.publishedAt?.toISOString() ?? null,
+        retrievedAt: sourceDocument.retrievedAt.toISOString(),
+      })),
+      automationDecision: {
+        profileFit: typeof profile.fit === "boolean" ? profile.fit : null,
+        profileReason: typeof profile.reason === "string" ? profile.reason : null,
+      },
+    };
+  });
 }
 
 export async function updateAdminEditorial(id: string, patch: EditorialPatch) {
@@ -227,7 +269,7 @@ export async function transitionEditorial(id: string, action: "verify" | "approv
     return item;
   }
   const prisma = getPrisma();
-  const item = await prisma.editorialItem.findUnique({ where: { id }, include: { primaryVisual: true, audioAssets: { orderBy: { createdAt: "desc" }, take: 1 } } });
+  const item = await prisma.editorialItem.findUnique({ where: { id }, include: { primaryVisual: true, audioAssets: { orderBy: { createdAt: "desc" }, take: 1 }, sources: { include: { sourceDocument: true } } } });
   if (!item) throw new ServiceError("EDITORIAL_NOT_FOUND", "Editorial item not found.", 404);
   const allowedStates: Record<typeof action, string[]> = {
     verify: ["DRAFT", "REJECTED", "TTS_FAILED"],
@@ -241,17 +283,14 @@ export async function transitionEditorial(id: string, action: "verify" | "approv
   }
   if (action === "generate_tts") return mapEditorial(item);
   if (action === "publish") {
-    if (item.audioAssets.length === 0) throw new ServiceError("AUDIO_REQUIRED", "Generate speech before publishing.", 409);
-    if (item.confidence.toNumber() < 0.85) throw new ServiceError("CONFIDENCE_TOO_LOW", "Confidence must be at least 85% to publish.", 409);
-    const claims = Array.isArray(item.sourceClaims) ? item.sourceClaims : [];
-    const sourceUrls = new Set(
-      claims.flatMap((claim) => {
-        if (!claim || typeof claim !== "object" || !("sourceUrls" in claim)) return [];
-        return Array.isArray(claim.sourceUrls) ? claim.sourceUrls.filter((url): url is string => typeof url === "string") : [];
-      }),
-    );
-    if (sourceUrls.size === 0) throw new ServiceError("SOURCES_REQUIRED", "At least one verified source is required to publish.", 409);
-    if (item.sensitivity === "HIGH" && sourceUrls.size < 2) throw new ServiceError("CORROBORATION_REQUIRED", "High-sensitivity items require 2 independent sources.", 409);
+    assertEditorialCanPublish({
+      audioAssetCount: item.audioAssets.length,
+      confidence: item.confidence.toNumber(),
+      sensitivity: item.sensitivity,
+      sourceClaims: item.sourceClaims,
+      sourceUrls: item.sources.map(({ sourceDocument }) => sourceDocument.canonicalUrl),
+      sourcePublishers: item.sources.map(({ sourceDocument }) => sourceDocument.publisher),
+    });
   }
   const row = await prisma.editorialItem.update({
     where: { id },
@@ -308,12 +347,36 @@ export async function replaceAdminSchedule(trackIds: string[]) {
     const max = await tx.stationSchedule.aggregate({ _max: { revision: true } });
     const revision = (max._max.revision ?? 0n) + 1n;
     const now = new Date();
-    const current = await tx.stationSchedule.findFirst({
+    const currentBroadcast = await tx.broadcastSegment.findFirst({
       where: { startsAt: { lte: now }, endsAt: { gt: now } },
+      include: { stationSchedule: true },
       orderBy: { startsAt: "desc" },
     });
-    const safeBoundary = current?.endsAt ?? new Date(now.getTime() + 2_000);
-    await tx.stationSchedule.deleteMany({ where: { startsAt: { gte: safeBoundary }, locked: false } });
+    const lastScheduledBroadcast = currentBroadcast?.stationSchedule
+      ? currentBroadcast
+      : await tx.broadcastSegment.findFirst({
+          where: { kind: "MUSIC", stationScheduleId: { not: null }, startsAt: { lt: currentBroadcast?.endsAt ?? now } },
+          include: { stationSchedule: true },
+          orderBy: { startsAt: "desc" },
+        });
+    const legacyCurrent = currentBroadcast
+      ? null
+      : await tx.stationSchedule.findFirst({
+          where: { startsAt: { lte: now }, endsAt: { gt: now } },
+          orderBy: { startsAt: "desc" },
+        });
+    const safeBoundary = currentBroadcast?.endsAt ?? legacyCurrent?.endsAt ?? new Date(now.getTime() + 2_000);
+    await tx.broadcastSegment.deleteMany({
+      where: currentBroadcast ? { startsAt: { gte: safeBoundary } } : { endsAt: { gt: now } },
+    });
+    await tx.stationSchedule.deleteMany({
+      where: {
+        startsAt: lastScheduledBroadcast?.stationSchedule
+          ? { gt: lastScheduledBroadcast.stationSchedule.startsAt }
+          : { gte: safeBoundary },
+        locked: false,
+      },
+    });
     let cursor = safeBoundary;
     const data = trackIds.map((id) => {
       const track = byId.get(id)!;
@@ -322,7 +385,8 @@ export async function replaceAdminSchedule(trackIds: string[]) {
       return { trackId: id, startsAt, endsAt: cursor, revision };
     });
     await tx.stationSchedule.createMany({ data });
-    return { revision: Number(revision), count: data.length };
+    const broadcast = await rebuildGlobalBroadcast(tx, now, false);
+    return { revision: Number(revision), count: data.length, broadcastPlanned: broadcast.planned };
   });
 }
 

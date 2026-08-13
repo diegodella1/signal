@@ -13,5 +13,12 @@ describe("station settings", () => {
     const voice = await updateStationSettings({ ttsVoice: before.ttsVoice === "cedar" ? "marin" : "cedar" });
     expect(voice.ttsInstructionsVersion).toBe(before.ttsInstructionsVersion + 1);
     expect(voice.editorialPromptVersion).toBe(editorial.editorialPromptVersion);
+
+    const profile = await updateStationSettings({ editorialProfile: `${before.editorialProfile} Prefer durable public relevance over novelty.` });
+    expect(profile.editorialPromptVersion).toBe(editorial.editorialPromptVersion + 1);
+
+    const automation = await updateStationSettings({ newsAutomationEnabled: !profile.newsAutomationEnabled });
+    expect(automation.editorialPromptVersion).toBe(profile.editorialPromptVersion);
+    expect(automation.newsAutomationEnabled).toBe(!profile.newsAutomationEnabled);
   });
 });

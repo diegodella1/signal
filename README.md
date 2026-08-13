@@ -6,13 +6,13 @@ SIGNAL is a full-screen web broadcast for independent music, open visual culture
 
 ## What ships
 
-- Continuous, boundary-safe music playback with recovery and Media Session support.
+- One persisted global broadcast: every listener hears the same music or editorial item at the same live offset, with boundary-safe recovery and Media Session support.
 - A 16:9 visual layer that shows the complete artwork, with a soft extended backdrop when the source ratio differs.
 - Permanent music and image credits in a restrained television HUD.
 - Relevant world-news ranking, deduplication, publisher diversity and explicit source labels.
 - Rotating live weather for eight major cities and seven USD reference FX rates.
-- An authenticated owner console for music, schedule, visuals, editorial review, news cadence, voice, prompts and delivery style.
-- OpenAI-generated editorial scripts and speech with structured-output validation, verbatim checks, cached audio and human publishing gates.
+- An authenticated owner console for music, schedule, visuals, news sources, editorial exceptions, cadence, profile, prompts, voice and delivery style.
+- OpenAI-generated editorial scripts and speech with structured-output validation, profile checks, cached audio, automatic safe-news publishing and human exception gates.
 - Durable background jobs, audit logs, rights gates, rate limits and graceful demo fallbacks.
 
 ## Architecture
@@ -24,16 +24,17 @@ flowchart LR
   N[UN / BBC / France 24 / Al Jazeera] --> I
   I --> P[(PostgreSQL)]
   P --> S[Scheduler + editorial jobs]
+  S --> G[(Global 90-minute broadcast timeline)]
   O[OpenAI] --> S
   S --> B[(Supabase Storage)]
-  P --> A[Next.js App Router]
+  G --> A[Next.js App Router]
   B --> A
   A --> TV[Fullscreen player]
   A --> ADM[Owner console]
   W[Open-Meteo + Frankfurter] --> A
 ```
 
-The application is a Next.js modular monolith. Server components render the initial station state; route handlers expose a narrow JSON API; Prisma owns transactional scheduling and editorial state; a separate cron container invokes idempotent internal jobs.
+The application is a Next.js modular monolith. Prisma owns one transactional, contiguous broadcast timeline. Server components and the station-state API resolve its current segment and exact offset; browsers join live and resync every 15 seconds, on focus, and after sleep. Pausing never creates a private queue: Play rejoins the shared signal. A separate cron container invokes idempotent internal jobs.
 
 ## Stack
 
@@ -66,7 +67,7 @@ Populate `.env.local` from `.env.production.example`, then configure:
 | `SUPABASE_*` | Cached editorial audio storage |
 | `JAMENDO_CLIENT_ID` | Licensed music discovery and import |
 | `OPENAI_API_KEY` | Editorial generation and speech |
-| `NEWS_FEEDS_JSON` | Reviewed RSS/Atom world-news sources |
+| `NEWS_FEEDS_JSON` | One-time bootstrap for the Admin-managed RSS/Atom registry |
 | `ADMIN_PASSWORD_HASH` | Argon2id owner credential; never plaintext |
 | `CRON_SECRET` | Internal job authentication |
 
@@ -78,10 +79,13 @@ Never commit `.env.local`, `.env.production` or `.signal-admin-password`; all ar
 2. Review attribution and license data before activation.
 3. Approve visually available, rights-safe imagery in **Visuals**.
 4. Arrange upcoming tracks in **Schedule**.
-5. Review scripts and sources in **Editorial** before generating speech or publishing.
-6. Tune the global news cadence and configure model, prompts, voices and delivery instructions in **Voice & style**.
+5. Manage publishers, URLs, quality and feed health in **News sources**.
+6. Define the profile and advanced prompts in **Voice & style**, then enable **Automatic news** in Overview.
+7. Review only sensitive, low-confidence or otherwise exceptional scripts in **Editorial**; safe NEWS generates speech and publishes automatically.
 
-Changing a prompt or voice creates a new configuration revision. Existing reviewed scripts and cached audio stay immutable; the new settings apply to later generations.
+Changing the profile, a prompt or voice creates a new configuration revision. Existing reviewed scripts and cached audio stay immutable; new settings apply to later generations. Automatic news starts disabled after migration.
+
+The cron service checks RSS/Atom sources every 10 minutes, builds eligible scripts every 15 minutes, generates/caches speech and publishes every 10 minutes, and rebuilds the shared 90-minute broadcast future every 15 minutes. Safe, well-sourced, on-profile NEWS needs no per-item approval; exceptional items remain in Editorial review.
 
 ## Useful commands
 

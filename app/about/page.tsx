@@ -39,7 +39,7 @@ export default function AboutPage() {
         <header><span className="eyebrow">Why it exists</span><h2 id="manifesto-title">The room is the interface.</h2></header>
         <blockquote>“Less choosing. More attention.”</blockquote>
         <div>
-          <p>Most media asks you to browse before it gives you anything. SIGNAL begins immediately. The schedule, image sequence and editorial cadence form one authored broadcast, built to live on a television without turning it into another menu.</p>
+          <p>Most media asks you to browse before it gives you anything. SIGNAL begins immediately. Everyone joins the same live schedule, image sequence and editorial cadence, built to live on a television without turning it into another menu.</p>
           <p>Information stays in the frame. There are no popups, drawers or outbound links in the player. Music sits left, visual context sits right, and the world desk moves quietly below.</p>
         </div>
       </section>
@@ -61,7 +61,7 @@ export default function AboutPage() {
         <div><ShieldCheck size={28} strokeWidth={1.35} aria-hidden="true" /><span className="eyebrow">Editorial covenant</span><h2 id="covenant-title">Automation with an accountable edge.</h2></div>
         <ul>
           <li><strong>Source first.</strong><span>World headlines retain a named publisher; scripts retain claim-level sources.</span></li>
-          <li><strong>Human gate.</strong><span>News and culture wait in review before they can become spoken broadcast items.</span></li>
+          <li><strong>Exception gate.</strong><span>Safe, well-sourced news can publish automatically; sensitive, uncertain or off-profile items stop for human review.</span></li>
           <li><strong>Rights visible.</strong><span>Every track and visual keeps provider, creator, license and credit metadata.</span></li>
           <li><strong>Privacy quiet.</strong><span>No account, fingerprint, microphone, precise location or cross-site identity.</span></li>
         </ul>

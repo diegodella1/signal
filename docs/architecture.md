@@ -4,11 +4,12 @@ SIGNAL remains one deployable application. There is no Redis, queue service, or 
 
 ```text
 Browser
-  ├─ station/session/boundary APIs ─┐
+  ├─ global station state + live resync ─┐
+  ├─ anonymous analytics session ────────┤
   └─ owner console + CSRF APIs ─────┤
                                     v
                            Next.js modular monolith
-                            ├─ boundary scheduler
+                            ├─ global broadcast planner
                             ├─ rights gates
                             ├─ provider adapters
                             ├─ editorial/TTS jobs
@@ -19,13 +20,16 @@ Browser
 
 Jamendo ───────────── metadata + remote stream URL (audio is never copied)
 Met / AIC / NASA ──── reviewed image metadata
-RSS / OpenAI ──────── sourced draft → review → cached speech → publish
+RSS / OpenAI ──────── sourced draft → policy gates → cached speech → publish
 ```
 
 ## Reliability boundaries
 
+- PostgreSQL stores one contiguous timeline of music and editorial segments, including exact start/end times and visual IDs.
+- Every listener resolves the same current segment from server UTC and seeks to its live offset. A late join, resume, focus return, or 15-second health sync rejoins that timeline.
 - Music is selected only at track boundaries. Speech never interrupts, ducks, or fades music.
-- Boundary decisions are serialized per session and idempotent by session/event UUID.
+- Global planning is serialized by the `signal_schedule` PostgreSQL advisory lock. The current segment is immutable; only future segments are rebuilt.
+- Listener sessions are analytics-only. The legacy per-session boundary endpoint returns `409 GLOBAL_SIGNAL_ONLY` and cannot create a private queue.
 - Cron runs are serialized by PostgreSQL advisory locks and idempotency keys.
 - Provider payloads are validated with Zod and fetched from explicit HTTPS hosts.
 - Failed database/provider paths preserve a playable declared fallback transmission.

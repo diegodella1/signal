@@ -24,3 +24,15 @@ The PRD default remains configurable, with a second configured model attempted i
 ## 2026-08-12 — One-owner admin
 
 MVP has one Argon2id password, opaque server-side sessions, strict cookies, double-submit CSRF validation, login throttling, and an immutable audit trail. Roles and listener accounts remain out of scope.
+
+## 2026-08-13 — Profile-controlled NEWS automation
+
+The owner defines a versioned editorial profile and advanced prompts once. New profile-fit NEWS at 85% confidence or higher and below HIGH sensitivity advances automatically through approval, cached TTS and publication. Profile mismatches are rejected; sensitive or low-confidence items remain available for manual review. Automation starts disabled and never changes existing reviewed scripts or cached audio.
+
+RSS/Atom sources moved from runtime-only configuration to an Admin-managed registry with active state and health history. `NEWS_FEEDS_JSON` now bootstraps an empty registry only. Source records and audit history are retained when a feed is disabled.
+
+## 2026-08-13 — One persisted global signal
+
+Music, editorial breaks and visual IDs are materialized into one contiguous PostgreSQL timeline. All listeners resolve the same segment from server time and join at its current offset; resume, focus and a 15-second sync return to live. Anonymous sessions remain only for analytics, and the per-session boundary endpoint is disabled.
+
+The schedule job preserves the segment currently on air and replans only the next 90 minutes under one advisory lock. This lets admin prompt, profile, cadence and track-order changes reach the shared future without interrupting playback.

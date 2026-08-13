@@ -192,13 +192,32 @@ export type LiveHudData = {
   updatedAt: string;
 };
 
+type BroadcastSegmentTiming = {
+  segmentId: string;
+  startsAt: string;
+  endsAt: string;
+  offsetSec: number;
+};
+
+export type MusicBroadcastSegment = BroadcastSegmentTiming & {
+  type: "music";
+  track: Track;
+  visuals: VisualAsset[];
+};
+
+export type EditorialBroadcastSegment = BroadcastSegmentTiming & {
+  type: "editorial";
+  item: EditorialCandidate;
+  visuals: VisualAsset[];
+};
+
+export type BroadcastSegmentState = MusicBroadcastSegment | EditorialBroadcastSegment;
+
 export type StationState = {
   serverUtc: string;
   scheduleRevision: number;
-  currentTrack: Track;
-  nextTrack: Track;
-  offsetSec: number;
-  visuals: VisualAsset[];
+  current: BroadcastSegmentState;
+  next: BroadcastSegmentState | null;
   newsHeadlines: NewsHeadline[];
   stationStatus: "LIVE" | "DEMO" | "DEGRADED";
   featureFlags: {

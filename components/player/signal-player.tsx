@@ -3,14 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pause, Play, Volume1, Volume2 } from "lucide-react";
 import type {
-  BoundaryDecision,
-  EditorialCandidate,
+  BroadcastSegmentState,
   LiveHudData,
   StationState,
-  Track,
   VisualAsset,
 } from "@/lib/domain/types";
 import { trackEvent } from "@/lib/analytics/client";
+import { projectLiveOffset } from "@/lib/broadcast/timeline";
 import { LiveDataHud } from "@/components/player/live-data-hud";
 
 type Phase = "idle" | "loading" | "music" | "editorial" | "paused" | "recovering";
@@ -26,28 +25,37 @@ async function jsonRequest<T>(url: string, init?: RequestInit): Promise<ApiEnvel
   return body;
 }
 
+async function requestLiveState() {
+  const startedAt = performance.now();
+  const state = await jsonRequest<StationState>("/api/station/state", { cache: "no-store" });
+  return { state: state as StationState, rttMs: performance.now() - startedAt };
+}
+
+const segmentAudioSource = (segment: BroadcastSegmentState) => segment.type === "music" ? segment.track.streamUrl : segment.item.audioUrl;
+const segmentObjectId = (segment: BroadcastSegmentState) => segment.type === "music" ? segment.track.id : segment.item.id;
+
 export function SignalPlayer({ initialState, initialLiveData }: { initialState: StationState; initialLiveData: LiveHudData }) {
   const playerRef = useRef<HTMLElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const visualTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const visualLoadRevision = useRef(0);
-  const visualRef = useRef<VisualAsset | undefined>(initialState.visuals[0]);
+  const visualRef = useRef<VisualAsset | undefined>(initialState.current.visuals[0]);
   const upcomingVisualPreload = useRef<HTMLImageElement | null>(null);
   const retryCount = useRef(0);
   const sessionIdRef = useRef<string | undefined>(undefined);
-  const currentObjectId = useRef(initialState.currentTrack.id);
-  const queueRevision = useRef(initialState.scheduleRevision);
+  const stationRef = useRef(initialState);
+  const playingRef = useRef(false);
+  const liveAnchorRef = useRef({ segmentId: initialState.current.segmentId, offsetSec: initialState.current.offsetSec, receivedAtMs: 0 });
   const [station, setStation] = useState(initialState);
-  const [track, setTrack] = useState(initialState.currentTrack);
-  const [visual, setVisual] = useState<VisualAsset | undefined>(initialState.visuals[0]);
+  const [visual, setVisual] = useState<VisualAsset | undefined>(initialState.current.visuals[0]);
   const [outgoingVisual, setOutgoingVisual] = useState<VisualAsset>();
-  const [editorial, setEditorial] = useState<EditorialCandidate | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [playing, setPlaying] = useState(false);
   const [volume, setVolume] = useState(0.72);
-  const [sessionId, setSessionId] = useState<string>();
   const [captions, setCaptions] = useState(false);
   const [notice, setNotice] = useState<string>();
+  const currentSegment = station.current;
+  const editorial = currentSegment.type === "editorial" ? currentSegment.item : null;
   useEffect(() => {
     trackEvent("landing_view");
   }, []);
@@ -94,9 +102,9 @@ export function SignalPlayer({ initialState, initialLiveData }: { initialState: 
   }, []);
 
   useEffect(() => {
-    if (!visual || station.visuals.length < 2) return;
-    const index = station.visuals.findIndex((item) => item.id === visual.id);
-    const next = station.visuals[(index + 1) % station.visuals.length];
+    if (!visual || currentSegment.visuals.length < 2) return;
+    const index = currentSegment.visuals.findIndex((item) => item.id === visual.id);
+    const next = currentSegment.visuals[(index + 1) % currentSegment.visuals.length];
     if (!next || next.id === visual.id) return;
     const preload = new window.Image();
     preload.decoding = "async";
@@ -107,138 +115,162 @@ export function SignalPlayer({ initialState, initialLiveData }: { initialState: 
     return () => {
       if (upcomingVisualPreload.current === preload) upcomingVisualPreload.current = null;
     };
-  }, [station.visuals, visual]);
+  }, [currentSegment.visuals, visual]);
 
   useEffect(() => {
-    if (!visual || editorial) return;
-    const timer = setInterval(() => {
-      const audio = audioRef.current;
-      if (audio && Number.isFinite(audio.duration) && audio.duration - audio.currentTime < 12) return;
-      const visuals = station.visuals;
-      if (visuals.length > 1) {
-        const index = visuals.findIndex((item) => item.id === visual.id);
-        transitionVisual(visuals[(index + 1) % visuals.length]);
-      }
-    }, 35_000);
-    return () => clearInterval(timer);
-  }, [editorial, station.visuals, transitionVisual, visual]);
+    if (currentSegment.type !== "music" || currentSegment.visuals.length < 2) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const alignVisual = () => {
+      const anchor = liveAnchorRef.current;
+      const liveOffset = anchor.segmentId === currentSegment.segmentId && anchor.receivedAtMs > 0
+        ? anchor.offsetSec + (performance.now() - anchor.receivedAtMs) / 1_000
+        : projectLiveOffset({ offsetSec: currentSegment.offsetSec, serverUtc: station.serverUtc, endsAt: currentSegment.endsAt });
+      const index = Math.floor(liveOffset / 35) % currentSegment.visuals.length;
+      transitionVisual(currentSegment.visuals[index]);
+      const untilNextBoundaryMs = Math.max(250, (35 - (liveOffset % 35)) * 1_000 + 25);
+      timer = setTimeout(alignVisual, untilNextBoundaryMs);
+    };
+    alignVisual();
+    return () => clearTimeout(timer);
+  }, [currentSegment, station.serverUtc, transitionVisual]);
 
   useEffect(() => {
     playerRef.current?.setAttribute("data-hydrated", "true");
   }, []);
 
-  const playSource = useCallback(
-    async (source: { track?: Track; editorial?: EditorialCandidate }, offsetSec = 0) => {
-      const audio = audioRef.current;
-      if (!audio) return;
-      retryCount.current = 0;
-      if (source.track) {
-        setTrack(source.track);
-        setEditorial(null);
-        currentObjectId.current = source.track.id;
-        audio.src = source.track.streamUrl;
-        setPhase("music");
-        if (navigator.mediaSession) {
-          navigator.mediaSession.metadata = new MediaMetadata({
-            title: source.track.title,
-            artist: source.track.artistName,
-            album: "SIGNAL",
-          });
-        }
-      } else if (source.editorial?.audioUrl) {
-        setEditorial(source.editorial);
-        transitionVisual(source.editorial.visual);
-        currentObjectId.current = source.editorial.id;
-        audio.src = source.editorial.audioUrl;
-        setPhase("editorial");
-      } else return;
-      audio.load();
-      if (offsetSec > 0) {
-        audio.addEventListener(
-          "loadedmetadata",
-          () => {
-            if (Number.isFinite(audio.duration) && offsetSec < audio.duration - 1) audio.currentTime = offsetSec;
-          },
-          { once: true },
-        );
+  const tuneToState = useCallback(async (nextState: StationState, shouldPlay: boolean, rttMs = 0) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const previousSegmentId = stationRef.current.current.segmentId;
+    const segment = nextState.current;
+    const source = segmentAudioSource(segment);
+    if (!source) throw new Error("BROADCAST_AUDIO_MISSING");
+    if (previousSegmentId !== segment.segmentId) retryCount.current = 0;
+    const receivedAtMs = performance.now();
+    const durationSec = Math.max(0.05, (new Date(segment.endsAt).getTime() - new Date(segment.startsAt).getTime()) / 1_000);
+    const liveOffset = Math.min(durationSec - 0.05, segment.offsetSec + rttMs / 2_000);
+    liveAnchorRef.current = { segmentId: segment.segmentId, offsetSec: liveOffset, receivedAtMs };
+    stationRef.current = nextState;
+    setStation(nextState);
+    const visualIndex = segment.type === "music" && segment.visuals.length > 1
+      ? Math.floor(liveOffset / 35) % segment.visuals.length
+      : 0;
+    transitionVisual(segment.visuals[visualIndex]);
+    setPhase(segment.type === "music" ? "music" : "editorial");
+    if (navigator.mediaSession) {
+      navigator.mediaSession.metadata = segment.type === "music"
+        ? new MediaMetadata({ title: segment.track.title, artist: segment.track.artistName, album: "SIGNAL" })
+        : new MediaMetadata({ title: segment.item.title, artist: "SIGNAL Editorial", album: "SIGNAL" });
+    }
+    audio.src = source;
+    audio.load();
+    const seek = () => {
+      if (!Number.isFinite(audio.duration)) return;
+      audio.currentTime = Math.min(liveOffset + (performance.now() - receivedAtMs) / 1_000, Math.max(0, audio.duration - 0.05));
+    };
+    if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) seek();
+    else audio.addEventListener("loadedmetadata", seek, { once: true });
+    if (!shouldPlay) return;
+    try {
+      await audio.play();
+      playingRef.current = true;
+      setPlaying(true);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      playingRef.current = false;
+      setPlaying(false);
+      throw error;
+    }
+  }, [transitionVisual]);
+
+  const syncToLive = useCallback(async (shouldPlay = playingRef.current, forceReload = false) => {
+    const { state: freshState, rttMs } = await requestLiveState();
+    const audio = audioRef.current;
+    const prior = stationRef.current;
+    if (!audio || forceReload || freshState.current.segmentId !== prior.current.segmentId) {
+      await tuneToState(freshState, shouldPlay, rttMs);
+      if (freshState.current.type === "music") {
+        trackEvent("track_start", { sessionId: sessionIdRef.current, objectId: freshState.current.track.id });
       }
-      try {
-        await audio.play();
-        setPlaying(true);
-      } catch (error) {
-        // A newer source can supersede a pending play request at a boundary.
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        throw error;
-      }
-    },
-    [transitionVisual],
-  );
+      return;
+    }
+    const segment = freshState.current;
+    const durationSec = Math.max(0.05, (new Date(segment.endsAt).getTime() - new Date(segment.startsAt).getTime()) / 1_000);
+    const liveOffset = Math.min(durationSec - 0.05, segment.offsetSec + rttMs / 2_000);
+    liveAnchorRef.current = { segmentId: segment.segmentId, offsetSec: liveOffset, receivedAtMs: performance.now() };
+    stationRef.current = freshState;
+    setStation(freshState);
+    if (Number.isFinite(audio.duration) && Math.abs(audio.currentTime - liveOffset) > 1.25) audio.currentTime = Math.min(liveOffset, Math.max(0, audio.duration - 0.05));
+    if (shouldPlay && audio.paused) await audio.play();
+    playingRef.current = shouldPlay;
+    setPlaying(shouldPlay);
+    setPhase(shouldPlay ? (segment.type === "music" ? "music" : "editorial") : "paused");
+  }, [tuneToState]);
+
+  useEffect(() => {
+    if (!playing) return;
+    const anchor = liveAnchorRef.current;
+    const durationSec = Math.max(0.05, (new Date(currentSegment.endsAt).getTime() - new Date(currentSegment.startsAt).getTime()) / 1_000);
+    const liveOffset = anchor.segmentId === currentSegment.segmentId && anchor.receivedAtMs > 0
+      ? anchor.offsetSec + (performance.now() - anchor.receivedAtMs) / 1_000
+      : projectLiveOffset({ offsetSec: currentSegment.offsetSec, serverUtc: station.serverUtc, endsAt: currentSegment.endsAt });
+    const delayMs = Math.max(100, (durationSec - liveOffset) * 1_000 + 100);
+    const timer = window.setTimeout(() => {
+      setPhase("loading");
+      void syncToLive(true).catch(() => {
+        setPhase("recovering");
+        setNotice("Signal reconnecting. Playback will resume live.");
+      });
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [currentSegment.endsAt, currentSegment.offsetSec, currentSegment.segmentId, currentSegment.startsAt, playing, station.serverUtc, syncToLive]);
 
   const start = useCallback(async () => {
     setPhase("loading");
     setNotice(undefined);
+    const sessionPromise = jsonRequest<{ sessionId: string }>("/api/sessions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    }).catch(() => null);
     try {
-      const [freshStation, session] = await Promise.all([
-        jsonRequest<StationState>("/api/station/state", { cache: "no-store" }),
-        jsonRequest<{ sessionId: string; queueRevision: number }>("/api/sessions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-        }),
-      ]);
-      const nextState: StationState = freshStation;
-      setStation(nextState);
-      sessionIdRef.current = session.sessionId;
-      setSessionId(session.sessionId);
-      sessionStorage.setItem("signal.sessionId", session.sessionId);
-      queueRevision.current = session.queueRevision;
-      transitionVisual(nextState.visuals[0]);
-      await playSource({ track: nextState.currentTrack }, nextState.offsetSec);
-      trackEvent("play_start", { sessionId: session.sessionId });
-      trackEvent("track_start", { sessionId: session.sessionId, objectId: nextState.currentTrack.id });
-    } catch {
-      setStation(initialState);
-      setNotice("Network quiet. Playing the bundled SIGNAL transmission.");
-      try {
-        const session = await jsonRequest<{ sessionId: string; queueRevision: number }>("/api/sessions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-        });
+      const [{ state: freshState, rttMs }, session] = await Promise.all([requestLiveState(), sessionPromise]);
+      if (session) {
         sessionIdRef.current = session.sessionId;
-        setSessionId(session.sessionId);
-        queueRevision.current = session.queueRevision;
-      } catch {
-        // Audio fallback still works without editorial scheduling.
+        sessionStorage.setItem("signal.sessionId", session.sessionId);
       }
-      await playSource({ track: initialState.currentTrack });
+      await tuneToState(freshState, true, rttMs);
+      trackEvent("play_start", { sessionId: session?.sessionId });
+      if (freshState.current.type === "music") trackEvent("track_start", { sessionId: session?.sessionId, objectId: freshState.current.track.id });
+    } catch {
+      setNotice("Network quiet. Rejoining the bundled global transmission.");
+      await tuneToState(initialState, true);
     }
-  }, [initialState, playSource, transitionVisual]);
+  }, [initialState, tuneToState]);
 
-  const togglePlayback = useCallback(
-    async (force?: boolean) => {
-      if (phase === "idle") return start();
-      const audio = audioRef.current;
-      if (!audio) return;
-      const shouldPlay = force ?? audio.paused;
-      if (shouldPlay) {
-        try {
-          await audio.play();
-          setPlaying(true);
-          setPhase(editorial ? "editorial" : "music");
-        } catch {
-          setPlaying(false);
-          setPhase("paused");
-          setNotice("Playback paused. Tap play to try again.");
-        }
-      } else {
-        audio.pause();
-        setPlaying(false);
-        setPhase("paused");
-      }
-    },
-    [editorial, phase, start],
-  );
+  const togglePlayback = useCallback(async (force?: boolean) => {
+    if (phase === "idle") return start();
+    const audio = audioRef.current;
+    if (!audio) return;
+    const shouldPlay = force ?? audio.paused;
+    if (!shouldPlay) {
+      audio.pause();
+      playingRef.current = false;
+      setPlaying(false);
+      setPhase("paused");
+      return;
+    }
+    setPhase("loading");
+    try {
+      await syncToLive(true);
+      setNotice(undefined);
+    } catch {
+      playingRef.current = false;
+      setPlaying(false);
+      setPhase("paused");
+      setNotice("Playback paused. Tap play to rejoin live.");
+    }
+  }, [phase, start, syncToLive]);
 
   useEffect(() => {
     if (!navigator.mediaSession) return;
@@ -250,71 +282,39 @@ export function SignalPlayer({ initialState, initialLiveData }: { initialState: 
     };
   }, [togglePlayback]);
 
-  const applyDecision = useCallback(
-    async (decision: BoundaryDecision) => {
-      queueRevision.current = decision.queueRevision;
-      if (decision.type === "music") {
-        if (decision.visuals?.[0]) {
-          transitionVisual(decision.visuals[0]);
-          setStation((value) => ({ ...value, visuals: decision.visuals ?? value.visuals }));
-        }
-        await playSource({ track: decision.track });
-        trackEvent("track_start", { sessionId, objectId: decision.track.id });
-      } else {
-        await playSource({ editorial: decision.item });
-      }
-    },
-    [playSource, sessionId, transitionVisual],
-  );
-
-  const requestBoundary = useCallback(async () => {
-    const activeSessionId = sessionIdRef.current;
-    if (!activeSessionId) {
-      await playSource({ track: station.nextTrack });
-      return;
-    }
-    setPhase("loading");
-    const finishedEditorial = Boolean(editorial);
-    const event = {
-      boundaryEventId: crypto.randomUUID(),
-      kind: finishedEditorial ? "editorial_ended" : "track_ended",
-      finishedObjectId: currentObjectId.current,
-      finishedAt: new Date().toISOString(),
-      queueRevision: queueRevision.current,
-      finishedDurationSec: Math.round(audioRef.current?.duration || (finishedEditorial ? editorial?.durationSec ?? 30 : track.durationSec)),
+  useEffect(() => {
+    if (!playing) return;
+    const resync = () => {
+      if (document.visibilityState === "visible") void syncToLive(true).catch(() => undefined);
     };
-    try {
-      const decision = await jsonRequest<BoundaryDecision>(`/api/sessions/${activeSessionId}/boundary`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(event),
-      });
-      if (finishedEditorial) trackEvent("editorial_heard", { sessionId: activeSessionId, objectId: editorial?.id });
-      await applyDecision(decision);
-    } catch (error) {
-      setNotice("Schedule recovered. Music continues.");
-      trackEvent("recovery", { sessionId: activeSessionId, metadata: { error: String(error) } });
-      const state = await jsonRequest<StationState>("/api/station/state", { cache: "no-store" }).catch(() => station as ApiEnvelope<StationState>);
-      setStation(state);
-      await playSource({ track: state.nextTrack });
-    }
-  }, [applyDecision, editorial, playSource, station, track.durationSec]);
+    const timer = window.setInterval(resync, 15_000);
+    window.addEventListener("focus", resync);
+    document.addEventListener("visibilitychange", resync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", resync);
+      document.removeEventListener("visibilitychange", resync);
+    };
+  }, [playing, syncToLive]);
+
+  const handleEnded = useCallback(() => {
+    const finished = stationRef.current.current;
+    if (finished.type === "editorial") trackEvent("editorial_heard", { sessionId: sessionIdRef.current, objectId: finished.item.id });
+    setPhase("loading");
+  }, []);
 
   const handleAudioError = useCallback(() => {
     if (phase === "loading" || phase === "idle" || phase === "paused") return;
-    trackEvent("track_error", { sessionId, objectId: currentObjectId.current });
-    if (retryCount.current < 1) {
-      retryCount.current += 1;
-      const audio = audioRef.current;
-      setTimeout(() => {
-        audio?.load();
-        void audio?.play().catch(() => requestBoundary());
-      }, 300 + Math.floor(Math.random() * 400));
-      return;
-    }
-    setPhase("recovering");
-    void requestBoundary();
-  }, [phase, requestBoundary, sessionId]);
+    const current = stationRef.current.current;
+    trackEvent("track_error", { sessionId: sessionIdRef.current, objectId: segmentObjectId(current) });
+    const forceReload = retryCount.current < 1;
+    retryCount.current += 1;
+    setPhase(forceReload ? "loading" : "recovering");
+    window.setTimeout(() => void syncToLive(true, forceReload).catch((error) => {
+      setNotice("Signal reconnecting. Playback will resume live.");
+      trackEvent("recovery", { sessionId: sessionIdRef.current, metadata: { error: String(error) } });
+    }), forceReload ? 350 : 900);
+  }, [phase, syncToLive]);
 
   const image = visual;
   const label = editorial?.franchise?.replaceAll("_", " ") ?? editorial?.kind;
@@ -325,7 +325,7 @@ export function SignalPlayer({ initialState, initialLiveData }: { initialState: 
 
   return (
     <main ref={playerRef} className="signal-player">
-      <div className="visual-stage" data-visual-count={station.visuals.length} aria-hidden="true">
+      <div className="visual-stage" data-visual-count={currentSegment.visuals.length} aria-hidden="true">
         {outgoingVisual && outgoingVisual.id !== image?.id ? (
           <div key={`outgoing-${outgoingVisual.id}`} className="visual-layer" data-visual-stack="outgoing">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -349,7 +349,7 @@ export function SignalPlayer({ initialState, initialLiveData }: { initialState: 
       <audio
         ref={audioRef}
         preload="auto"
-        onEnded={() => void requestBoundary()}
+        onEnded={handleEnded}
         onError={handleAudioError}
       />
 
@@ -381,12 +381,14 @@ export function SignalPlayer({ initialState, initialLiveData }: { initialState: 
         ) : null}
 
         <div className="station-metadata">
-          <section className="archive-label" aria-live="polite">
-            <div className="archive-index">Now playing · SIG {String((track.providerId.match(/\d+/)?.[0] ?? "01")).padStart(3, "0")}</div>
-            <div className="track-title">{track.title}</div>
-            <div className="track-artist">Performed by · {track.artistName}</div>
-            <div className="track-credit">{track.creditLine}</div>
-          </section>
+          {currentSegment.type === "music" ? (
+            <section className="archive-label" aria-live="polite">
+              <div className="archive-index">Now playing · SIG {String((currentSegment.track.providerId.match(/\d+/)?.[0] ?? "01")).padStart(3, "0")}</div>
+              <div className="track-title">{currentSegment.track.title}</div>
+              <div className="track-artist">Performed by · {currentSegment.track.artistName}</div>
+              <div className="track-credit">{currentSegment.track.creditLine}</div>
+            </section>
+          ) : null}
           {image ? (
             <section className="visual-caption" aria-label="Current image" aria-live="polite">
               <div className="visual-caption-label">On screen · {image.provider} · {image.rightsStatus.replaceAll("_", " ")}</div>

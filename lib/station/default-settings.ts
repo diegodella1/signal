@@ -4,10 +4,14 @@ export const defaultNewsWriterPrompt = `You are SIGNAL's English radio news edit
 
 export const defaultNewsVerifierPrompt = `Act as a hostile factual copy editor. Compare every proposed assertion to the supplied source records. Remove or correct unsupported detail, overstatement, stale timing, ambiguity, loaded wording and misleading compression. Preserve source attribution and proportional framing. Output only strict JSON matching the requested schema. Reject by assigning confidence below 0.8 when evidence is insufficient.`;
 
+export const defaultEditorialProfile = `Serve globally curious listeners who want calm orientation without breaking-news theater. Prioritize consequential world affairs, science, technology, climate, economics and culture. Prefer verified developments with clear public relevance. Exclude celebrity gossip, outrage bait, rumors, graphic detail, promotional copy and trivial novelty. Keep geographic and institutional framing proportional.`;
+
 export const defaultTtsInstructions = `Calm international public-radio delivery. Warm, measured, neutral and concise. Use clear diction, a steady pace and restrained emphasis. No sales tone, cheerful-news cadence or ominous dramatization. End cleanly.`;
 
 export type StationSettings = {
   newsMode: NewsMode;
+  newsAutomationEnabled: boolean;
+  editorialProfile: string;
   editorialModel: string;
   newsWriterPrompt: string;
   newsVerifierPrompt: string;

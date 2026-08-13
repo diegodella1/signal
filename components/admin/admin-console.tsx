@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Check, CircleAlert, ImageOff, LoaderCircle, LogOut, Play, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { EditorialCandidate, NewsMode, Track, VisualAsset } from "@/lib/domain/types";
+import type { NewsMode, Track, VisualAsset } from "@/lib/domain/types";
+import type { AdminEditorialItem, NewsFeedSummary } from "@/lib/news/types";
 import type { StationSettings } from "@/lib/station/default-settings";
 
-type Section = "overview" | "music" | "schedule" | "visuals" | "editorial" | "voice" | "operations";
+type Section = "overview" | "music" | "schedule" | "visuals" | "editorial" | "sources" | "voice" | "operations";
 type Dashboard = {
   mode: string;
   counts: Record<string, number>;
@@ -26,6 +27,7 @@ const sections: Array<{ value: Section; label: string }> = [
   { value: "schedule", label: "Schedule" },
   { value: "visuals", label: "Visuals" },
   { value: "editorial", label: "Editorial" },
+  { value: "sources", label: "News sources" },
   { value: "voice", label: "Voice & style" },
   { value: "operations", label: "Operations" },
 ];
@@ -102,6 +104,23 @@ function VisualReviewCard({ visual, onPatch }: { visual: VisualAsset; onPatch: (
   );
 }
 
+function NewsFeedRow({ feed, busy, onSave }: { feed: NewsFeedSummary; busy: boolean; onSave: (feed: NewsFeedSummary, patch: Partial<Pick<NewsFeedSummary, "publisher" | "url" | "quality" | "active">>) => void }) {
+  const [draft, setDraft] = useState({ publisher: feed.publisher, url: feed.url, quality: String(feed.quality) });
+  const health = feed.lastError ? "Error" : feed.lastSuccessAt ? "Healthy" : "Pending";
+
+  return (
+    <tr>
+      <td><input aria-label={`Publisher for ${feed.publisher}`} value={draft.publisher} onChange={(event) => setDraft((value) => ({ ...value, publisher: event.target.value }))} /></td>
+      <td><input aria-label={`Feed URL for ${feed.publisher}`} type="url" value={draft.url} onChange={(event) => setDraft((value) => ({ ...value, url: event.target.value }))} /></td>
+      <td><input aria-label={`Quality for ${feed.publisher}`} type="number" min="0" max="1" step="0.01" value={draft.quality} onChange={(event) => setDraft((value) => ({ ...value, quality: event.target.value }))} /></td>
+      <td><span className="feed-health" data-health={health.toLowerCase()} title={feed.lastError ?? undefined}>{health}</span><small>{feed.lastAttemptAt ? dateTimeFormat.format(new Date(feed.lastAttemptAt)) : "Not queried"} · {feed.lastImportedCount} entries</small></td>
+      <td><small>{feed.lastSuccessAt ? dateTimeFormat.format(new Date(feed.lastSuccessAt)) : "Never"}</small></td>
+      <td><label className="toggle-only"><input type="checkbox" checked={feed.active} disabled={busy} onChange={(event) => onSave(feed, { active: event.target.checked })} /><span className="sr-only">Active {feed.publisher}</span></label></td>
+      <td><button type="button" disabled={busy} onClick={() => onSave(feed, { publisher: draft.publisher, url: draft.url, quality: Number(draft.quality) })}>Save</button></td>
+    </tr>
+  );
+}
+
 export function AdminConsole() {
   const router = useRouter();
   const [section, setSection] = useState<Section>("overview");
@@ -109,10 +128,12 @@ export function AdminConsole() {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [schedule, setSchedule] = useState<ScheduleRow[]>([]);
   const [visuals, setVisuals] = useState<VisualAsset[]>([]);
-  const [editorial, setEditorial] = useState<EditorialCandidate[]>([]);
+  const [editorial, setEditorial] = useState<AdminEditorialItem[]>([]);
+  const [newsFeeds, setNewsFeeds] = useState<NewsFeedSummary[]>([]);
   const [settingsDraft, setSettingsDraft] = useState<StationSettings>();
   const [search, setSearch] = useState("");
   const [jamendoIds, setJamendoIds] = useState("");
+  const [newFeed, setNewFeed] = useState({ publisher: "", url: "", quality: "0.80" });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
@@ -128,12 +149,13 @@ export function AdminConsole() {
     setBusy(true);
     setError(undefined);
     try {
-      const [dash, trackData, scheduleData, visualData, editorialData] = await Promise.all([
+      const [dash, trackData, scheduleData, visualData, editorialData, feedData] = await Promise.all([
         adminRequest<{ dashboard: Dashboard }>("/api/admin/dashboard"),
         adminRequest<{ tracks: Track[] }>("/api/admin/tracks"),
         adminRequest<{ schedule: ScheduleRow[] }>("/api/admin/schedule"),
         adminRequest<{ visuals: VisualAsset[] }>("/api/admin/visuals"),
-        adminRequest<{ editorial: EditorialCandidate[] }>("/api/admin/editorial"),
+        adminRequest<{ editorial: AdminEditorialItem[] }>("/api/admin/editorial"),
+        adminRequest<{ feeds: NewsFeedSummary[] }>("/api/admin/news-feeds"),
       ]);
       setDashboard(dash.dashboard);
       setSettingsDraft(dash.dashboard.settings);
@@ -141,6 +163,7 @@ export function AdminConsole() {
       setSchedule(scheduleData.schedule);
       setVisuals(visualData.visuals);
       setEditorial(editorialData.editorial);
+      setNewsFeeds(feedData.feeds);
     } catch (reason) {
       if (reason instanceof AdminAuthenticationRequired) {
         router.replace("/admin/login");
@@ -236,13 +259,36 @@ export function AdminConsole() {
     if (result) setVisuals((rows) => rows.map((row) => (row.id === visual.id ? result.visual : row)));
   }
 
-  async function editorialAction(item: EditorialCandidate, action: string) {
+  async function editorialAction(item: AdminEditorialItem, action: string) {
     if (action === "reject" && !window.confirm(`Reject “${item.title}”?`)) return;
     const result = await mutate(
-      () => adminRequest<{ editorial: EditorialCandidate }>(`/api/admin/editorial/${item.id}/action`, { method: "POST", body: JSON.stringify({ action }) }),
+      () => adminRequest<{ editorial: AdminEditorialItem }>(`/api/admin/editorial/${item.id}/action`, { method: "POST", body: JSON.stringify({ action }) }),
       `Editorial ${action} complete.`,
     );
-    if (result) setEditorial((rows) => rows.map((row) => (row.id === item.id ? result.editorial : row)));
+    if (result) await load();
+  }
+
+  async function createNewsFeed(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = await mutate(
+      () => adminRequest<{ feed: NewsFeedSummary }>("/api/admin/news-feeds", {
+        method: "POST",
+        body: JSON.stringify({ publisher: newFeed.publisher, url: newFeed.url, quality: Number(newFeed.quality), active: true }),
+      }),
+      "News source added.",
+    );
+    if (result) {
+      setNewFeed({ publisher: "", url: "", quality: "0.80" });
+      setNewsFeeds((rows) => [...rows, result.feed].toSorted((left, right) => left.publisher.localeCompare(right.publisher)));
+    }
+  }
+
+  async function saveNewsFeed(feed: NewsFeedSummary, patch: Partial<Pick<NewsFeedSummary, "publisher" | "url" | "quality" | "active">>) {
+    const result = await mutate(
+      () => adminRequest<{ feed: NewsFeedSummary }>(`/api/admin/news-feeds/${feed.id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+      "News source updated.",
+    );
+    if (result) setNewsFeeds((rows) => rows.map((row) => row.id === feed.id ? result.feed : row));
   }
 
   function moveSchedule(index: number, direction: -1 | 1) {
@@ -283,12 +329,27 @@ export function AdminConsole() {
     }
   }
 
+  async function setNewsAutomationEnabled(newsAutomationEnabled: boolean) {
+    const result = await mutate(
+      () => adminRequest<{ settings: StationSettings }>("/api/admin/station-settings", {
+        method: "PATCH",
+        body: JSON.stringify({ newsAutomationEnabled }),
+      }),
+      `Automatic news ${newsAutomationEnabled ? "enabled" : "paused"}.`,
+    );
+    if (result) {
+      setDashboard((value) => value ? { ...value, settings: result.settings } : value);
+      setSettingsDraft(result.settings);
+    }
+  }
+
   async function saveVoiceSettings() {
     if (!settingsDraft) return;
     const result = await mutate(
       () => adminRequest<{ settings: StationSettings }>("/api/admin/station-settings", {
         method: "PATCH",
         body: JSON.stringify({
+          editorialProfile: settingsDraft.editorialProfile,
           editorialModel: settingsDraft.editorialModel,
           newsWriterPrompt: settingsDraft.newsWriterPrompt,
           newsVerifierPrompt: settingsDraft.newsVerifierPrompt,
@@ -340,9 +401,12 @@ export function AdminConsole() {
               {Object.entries(dashboard?.counts ?? {}).map(([key, value]) => <article key={key}><span>{key.replace(/([A-Z])/g, " $1")}</span><strong>{value}</strong></article>)}
             </div>
             <section className="admin-panel"><div className="panel-heading"><div><span className="eyebrow">Transmission controls</span><h2>Feature flags</h2></div><span className="status-pill">{dashboard?.mode ?? "…"}</span></div>
-              <div className="flag-list">{(["news", "culture", "analytics"] as const).map((key) => <label key={key}><span><strong>{key}</strong><small>Changes apply at the next safe boundary.</small></span><input type="checkbox" checked={dashboard?.flags[key] ?? false} onChange={(event) => void setFlag(key, event.target.checked)} /></label>)}</div>
+              <div className="flag-list">
+                {(["news", "culture", "analytics"] as const).map((key) => <label key={key}><span><strong>{key}</strong><small>Changes apply at the next safe boundary.</small></span><input type="checkbox" checked={dashboard?.flags[key] ?? false} onChange={(event) => void setFlag(key, event.target.checked)} /></label>)}
+                <label><span><strong>Automatic news</strong><small>Safe new items go from verified script to speech and publication without review.</small></span><input type="checkbox" checked={dashboard?.settings.newsAutomationEnabled ?? false} disabled={busy} onChange={(event) => void setNewsAutomationEnabled(event.target.checked)} /></label>
+              </div>
               <div className="admin-news-mode">
-                <span><strong>News cadence</strong><small>Global setting. Existing listeners update immediately.</small></span>
+                <span><strong>News cadence</strong><small>One global setting. It applies when the shared future schedule is rebuilt; the item on air is never interrupted.</small></span>
                 <div role="group" aria-label="Default news frequency">
                   {(["LESS", "BALANCED", "MORE"] as const).map((mode) => (
                     <button
@@ -381,7 +445,38 @@ export function AdminConsole() {
         ) : null}
 
         {section === "editorial" ? (
-          <section className="admin-panel"><div className="panel-heading"><div><span className="eyebrow">Review queue</span><h2>{editorial.length} items</h2></div></div><div className="editorial-review-list">{editorial.map((item) => <article key={item.id}><header><span className="eyebrow">{item.franchise?.replaceAll("_", " ") ?? item.kind}</span><span className="status-pill">{item.status}</span></header><h3>{item.title}</h3><p>{item.radioScript}</p><footer><span>Confidence {Math.round(item.confidence * 100)}%</span><div><button onClick={() => void editorialAction(item, "reject")} disabled={item.status === "REJECTED" || item.status === "EXPIRED"}>Reject</button><button onClick={() => void editorialAction(item, "approve")} disabled={!(["REVIEW", "TTS_FAILED"] as string[]).includes(item.status)}>Approve</button><button onClick={() => void editorialAction(item, "generate_tts")} disabled={item.status !== "APPROVED" || Boolean(item.audioUrl)}>Generate speech</button><button className="admin-primary" onClick={() => void editorialAction(item, "publish")} disabled={item.status !== "APPROVED" || !item.audioUrl}><Play size={13} aria-hidden="true" /> Publish</button></div></footer></article>)}</div></section>
+          <section className="admin-panel">
+            <div className="panel-heading"><div><span className="eyebrow">Review queue</span><h2>{editorial.length} items</h2></div></div>
+            <div className="editorial-review-list">{editorial.map((item) => (
+              <article key={item.id}>
+                <header><span className="eyebrow">{item.franchise?.replaceAll("_", " ") ?? item.kind}</span><span className="status-pill">{item.status}</span></header>
+                <h3>{item.title}</h3>
+                <p>{item.radioScript}</p>
+                {item.automationDecision.profileReason ? <p className="editorial-decision" data-fit={String(item.automationDecision.profileFit)}><strong>Profile decision:</strong> {item.automationDecision.profileReason}</p> : null}
+                <details className="editorial-sources">
+                  <summary>{item.sources.length} linked {item.sources.length === 1 ? "source" : "sources"}</summary>
+                  {item.sources.length > 0 ? <ul>{item.sources.map((source) => <li key={source.id}><span><strong>{source.publisher}</strong><small>{source.title}</small></span><time>{source.publishedAt ? dateTimeFormat.format(new Date(source.publishedAt)) : "Date unavailable"}</time><a href={source.url} target="_blank" rel="noreferrer">Open source</a></li>)}</ul> : <p>No source documents linked.</p>}
+                </details>
+                <footer><span>Confidence {Math.round(item.confidence * 100)}%</span><div><button onClick={() => void editorialAction(item, "reject")} disabled={item.status === "REJECTED" || item.status === "EXPIRED"}>Reject</button><button onClick={() => void editorialAction(item, "approve")} disabled={!(["REVIEW", "TTS_FAILED"] as string[]).includes(item.status)}>Approve</button><button onClick={() => void editorialAction(item, "generate_tts")} disabled={item.status !== "APPROVED" || Boolean(item.audioUrl)}>Generate speech</button><button className="admin-primary" onClick={() => void editorialAction(item, "publish")} disabled={item.status !== "APPROVED" || !item.audioUrl}><Play size={13} aria-hidden="true" /> Publish</button></div></footer>
+              </article>
+            ))}</div>
+          </section>
+        ) : null}
+
+        {section === "sources" ? (
+          <section className="admin-panel news-sources-panel">
+            <div className="panel-heading"><div><span className="eyebrow">RSS / Atom registry</span><h2>{newsFeeds.filter((feed) => feed.active).length} active sources</h2></div><span className="status-pill">{newsFeeds.length} total</span></div>
+            <p className="panel-copy">Database registry controls ingestion. The scheduler checks feeds every 10 minutes, builds scripts every 15 minutes, and generates speech or publishes every 10 minutes. Health shows the latest feed result; disabling a source preserves its documents and audit history.</p>
+            <form className="news-feed-create" onSubmit={(event) => void createNewsFeed(event)}>
+              <label>Publisher<input required minLength={2} maxLength={120} value={newFeed.publisher} onChange={(event) => setNewFeed((value) => ({ ...value, publisher: event.target.value }))} placeholder="Publisher name" /></label>
+              <label>HTTPS RSS / Atom URL<input required type="url" value={newFeed.url} onChange={(event) => setNewFeed((value) => ({ ...value, url: event.target.value }))} placeholder="https://publisher.example/feed.xml" /></label>
+              <label>Quality<input required type="number" min="0" max="1" step="0.01" value={newFeed.quality} onChange={(event) => setNewFeed((value) => ({ ...value, quality: event.target.value }))} /></label>
+              <button className="admin-primary" type="submit" disabled={busy}>Add source</button>
+            </form>
+            <div className="admin-table-wrap"><table className="admin-table news-feed-table"><thead><tr><th>Publisher</th><th>Feed URL</th><th>Quality</th><th>Health</th><th>Last success</th><th>Active</th><th>Action</th></tr></thead><tbody>
+              {newsFeeds.map((feed) => <NewsFeedRow key={`${feed.id}:${feed.updatedAt}`} feed={feed} busy={busy} onSave={(item, patch) => void saveNewsFeed(item, patch)} />)}
+            </tbody></table></div>
+          </section>
         ) : null}
 
         {section === "voice" && settingsDraft ? (
@@ -392,8 +487,13 @@ export function AdminConsole() {
             </div>
             <p className="panel-copy">Controls apply to newly written and newly generated audio. Existing reviewed scripts and cached speech remain unchanged.</p>
             <div className="voice-settings-grid">
+              <fieldset className="editorial-profile-settings">
+                <legend>Editorial profile</legend>
+                <label>Audience, priorities and exclusions<textarea rows={8} value={settingsDraft.editorialProfile} onChange={(event) => setSettingsDraft((value) => value ? { ...value, editorialProfile: event.target.value } : value)} /></label>
+                <small>Primary editorial contract for new candidates. Factual, sourcing, confidence and sensitivity gates remain fixed in code.</small>
+              </fieldset>
               <fieldset>
-                <legend>Editorial writing</legend>
+                <legend>Advanced prompts</legend>
                 <label>Editorial model<select value={settingsDraft.editorialModel} onChange={(event) => setSettingsDraft((value) => value ? { ...value, editorialModel: event.target.value } : value)}>{editorialModels.map((model) => <option key={model} value={model}>{model}</option>)}</select></label>
                 <label>News writer prompt<textarea rows={8} value={settingsDraft.newsWriterPrompt} onChange={(event) => setSettingsDraft((value) => value ? { ...value, newsWriterPrompt: event.target.value } : value)} /></label>
                 <label>Verification prompt<textarea rows={8} value={settingsDraft.newsVerifierPrompt} onChange={(event) => setSettingsDraft((value) => value ? { ...value, newsVerifierPrompt: event.target.value } : value)} /></label>

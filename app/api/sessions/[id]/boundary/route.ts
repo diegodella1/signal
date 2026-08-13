@@ -1,8 +1,7 @@
 import { parseJsonBody } from "@/lib/api/body";
-import { errorResponse, jsonWithRequestId, requestId, ServiceError } from "@/lib/api/errors";
+import { errorResponse, requestId, ServiceError } from "@/lib/api/errors";
 import { enforceRateLimit } from "@/lib/api/rate-limit";
 import { boundaryRequestSchema, uuidSchema } from "@/lib/domain/schemas";
-import { processBoundary } from "@/lib/station/service";
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const id = requestId(request);
@@ -15,7 +14,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if (Math.abs(Date.now() - new Date(parsed.data.finishedAt).getTime()) > 10 * 60_000) {
       throw new ServiceError("STALE_BOUNDARY", "Boundary event is stale; refresh station state.", 409, true);
     }
-    return jsonWithRequestId(await processBoundary(params.id, parsed.data), id);
+    throw new ServiceError(
+      "GLOBAL_SIGNAL_ONLY",
+      "Playback boundaries are controlled by SIGNAL's global timeline. Refresh station state to rejoin live.",
+      409,
+      true,
+    );
   } catch (error) {
     return errorResponse(error, id);
   }

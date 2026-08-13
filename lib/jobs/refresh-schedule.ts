@@ -1,12 +1,15 @@
 import "server-only";
 
+import { Prisma } from "@/generated/prisma/client";
+import { rebuildGlobalBroadcast } from "@/lib/broadcast/planner";
+import { getPrisma } from "@/lib/db/client";
 import { mapTrack } from "@/lib/db/mappers";
 import { chooseNextTrack, type TrackHistoryEntry } from "@/lib/music/rotation";
 import type { JobHandler } from "@/lib/jobs/types";
 
 const horizonMs = 6 * 60 * 60 * 1_000;
 
-export const refreshSchedule: JobHandler = async ({ tx, dryRun, now }) => {
+async function refreshScheduleWithTx(tx: Prisma.TransactionClient, dryRun: boolean, now: Date) {
   const tracks = await tx.track.findMany({ where: { active: true }, take: 1_000 });
   if (tracks.length < 2) throw new Error("At least two active tracks are required to schedule SIGNAL.");
   if (!dryRun) {
@@ -36,5 +39,26 @@ export const refreshSchedule: JobHandler = async ({ tx, dryRun, now }) => {
     previous = selected;
   }
   if (!dryRun && inserts.length) await tx.stationSchedule.createMany({ data: inserts, skipDuplicates: true });
-  return { activeTracks: tracks.length, retained: future.length, inserted: inserts.length, revision: Number(revision), dryRun };
+  const broadcast = await rebuildGlobalBroadcast(tx, now, dryRun);
+  return {
+    activeTracks: tracks.length,
+    retained: future.length,
+    inserted: inserts.length,
+    revision: Number(revision),
+    broadcastRetained: broadcast.retained,
+    broadcastDeleted: broadcast.deleted,
+    broadcastPlanned: broadcast.planned,
+    dryRun,
+  };
+}
+
+export const refreshSchedule: JobHandler = async ({ tx, dryRun, now }) => {
+  if (dryRun) return refreshScheduleWithTx(tx, true, now);
+  return getPrisma().$transaction(
+    async (scheduleTx) => {
+      await scheduleTx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('signal_schedule'))`;
+      return refreshScheduleWithTx(scheduleTx, false, now);
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5_000, timeout: 15_000 },
+  );
 };

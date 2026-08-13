@@ -1,8 +1,9 @@
 import { Prisma } from "../generated/prisma/client";
 import { getPrisma } from "../lib/db/client";
 import { demoCulture, demoNews, demoTracks } from "../lib/demo/fixtures";
-import { defaultNewsVerifierPrompt, defaultNewsWriterPrompt, defaultTtsInstructions } from "../lib/station/default-settings";
+import { defaultEditorialProfile, defaultNewsVerifierPrompt, defaultNewsWriterPrompt, defaultTtsInstructions } from "../lib/station/default-settings";
 import { getEnv } from "../lib/env";
+import { parseBootstrapNewsFeeds } from "../lib/news/feeds";
 
 async function seed() {
   const prisma = getPrisma();
@@ -47,6 +48,8 @@ async function seed() {
     create: {
       id: "global",
       newsMode: "BALANCED",
+      newsAutomationEnabled: false,
+      editorialProfile: defaultEditorialProfile,
       editorialModel: getEnv().OPENAI_EDITORIAL_MODEL,
       newsWriterPrompt: defaultNewsWriterPrompt,
       newsVerifierPrompt: defaultNewsVerifierPrompt,
@@ -58,7 +61,11 @@ async function seed() {
     },
     update: {},
   });
-  console.info(JSON.stringify({ seeded: { tracks: demoTracks.length, editorial: demoNews.length + demoCulture.length, featureFlags: 3 }, note: "Declared fixtures remain REVIEW; import and approve real provider content before launch." }));
+  const configuredFeeds = parseBootstrapNewsFeeds(getEnv().NEWS_FEEDS_JSON);
+  if (await prisma.newsFeed.count() === 0 && configuredFeeds.length > 0) {
+    await prisma.newsFeed.createMany({ data: configuredFeeds, skipDuplicates: true });
+  }
+  console.info(JSON.stringify({ seeded: { tracks: demoTracks.length, editorial: demoNews.length + demoCulture.length, featureFlags: 3, newsFeeds: configuredFeeds.length }, note: "Declared fixtures remain REVIEW. Automatic NEWS starts disabled until the owner reviews profile, prompts and sources." }));
 }
 
 seed().finally(async () => getPrisma().$disconnect());

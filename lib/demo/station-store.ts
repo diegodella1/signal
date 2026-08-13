@@ -3,6 +3,7 @@ import type {
   BoundaryKind,
   NewsMode,
   SessionSnapshot,
+  StationState,
   VisualAsset,
 } from "@/lib/domain/types";
 import { decideBoundary } from "@/lib/scheduler/decide-boundary";
@@ -174,32 +175,63 @@ declare global {
 export const demoStationStore = globalThis.__signalDemoStore ?? new DemoStationStore();
 if (process.env.NODE_ENV !== "production") globalThis.__signalDemoStore = demoStationStore;
 
-export function getDemoStationState(now = new Date()) {
-  const cycleDuration = demoTracks.reduce((sum, track) => sum + track.durationSec, 0);
-  let cycleOffset = Math.floor(now.getTime() / 1_000) % cycleDuration;
+const demoBroadcastEpochMs = Date.UTC(2026, 0, 1);
+const demoBroadcastCycle = demoTracks.flatMap((track, index) => {
+  const entries: Array<{ type: "music"; track: (typeof demoTracks)[number] } | { type: "editorial"; item: (typeof demoNews)[number] | (typeof demoCulture)[number] }> = [
+    { type: "music", track },
+  ];
+  if (index % 3 === 1) entries.push({ type: "editorial", item: demoNews[index % demoNews.length]! });
+  if (index % 6 === 4) entries.push({ type: "editorial", item: demoCulture[index % demoCulture.length]! });
+  return entries;
+});
+const demoBroadcastCycleDuration = demoBroadcastCycle.reduce(
+  (sum, entry) => sum + (entry.type === "music" ? entry.track.durationSec : entry.item.durationSec),
+  0,
+);
+
+function demoSegmentAt(index: number, cycle: number, startsAtMs: number, offsetSec: number) {
+  const entry = demoBroadcastCycle[index]!;
+  const durationSec = entry.type === "music" ? entry.track.durationSec : entry.item.durationSec;
+  const visuals = entry.type === "music"
+    ? [demoVisuals[index % demoVisuals.length]!]
+    : [entry.item.visual ?? demoVisuals[index % demoVisuals.length]!];
+  const timing = {
+    segmentId: `demo-${cycle}-${index}`,
+    startsAt: new Date(startsAtMs).toISOString(),
+    endsAt: new Date(startsAtMs + durationSec * 1_000).toISOString(),
+    offsetSec,
+  };
+  return entry.type === "music"
+    ? { ...timing, type: "music" as const, track: entry.track, visuals }
+    : { ...timing, type: "editorial" as const, item: entry.item, visuals };
+}
+
+export function getDemoStationState(now = new Date()): StationState {
+  const elapsedSec = Math.floor((now.getTime() - demoBroadcastEpochMs) / 1_000);
+  const cycle = Math.floor(elapsedSec / demoBroadcastCycleDuration);
+  let cycleOffset = ((elapsedSec % demoBroadcastCycleDuration) + demoBroadcastCycleDuration) % demoBroadcastCycleDuration;
   let currentIndex = 0;
-  for (let index = 0; index < demoTracks.length; index += 1) {
-    const duration = demoTracks[index]!.durationSec;
-    if (cycleOffset < duration) {
+  let elapsedBeforeCurrent = 0;
+  for (let index = 0; index < demoBroadcastCycle.length; index += 1) {
+    const entry = demoBroadcastCycle[index]!;
+    const durationSec = entry.type === "music" ? entry.track.durationSec : entry.item.durationSec;
+    if (cycleOffset < durationSec) {
       currentIndex = index;
       break;
     }
-    cycleOffset -= duration;
+    cycleOffset -= durationSec;
+    elapsedBeforeCurrent += durationSec;
   }
-  const currentTrack = demoTracks[currentIndex]!;
-  const nextTrack = demoTracks[(currentIndex + 1) % demoTracks.length]!;
-  const visualCount = Math.min(demoVisuals.length, Math.max(3, Math.ceil(currentTrack.durationSec / 35)));
-  const visuals = Array.from(
-    { length: visualCount },
-    (_, index) => demoVisuals[(currentIndex + index) % demoVisuals.length]!,
-  );
+  const currentStartsAtMs = demoBroadcastEpochMs + (cycle * demoBroadcastCycleDuration + elapsedBeforeCurrent) * 1_000;
+  const current = demoSegmentAt(currentIndex, cycle, currentStartsAtMs, cycleOffset);
+  const nextIndex = (currentIndex + 1) % demoBroadcastCycle.length;
+  const nextCycle = nextIndex === 0 ? cycle + 1 : cycle;
+  const next = demoSegmentAt(nextIndex, nextCycle, new Date(current.endsAt).getTime(), 0);
   return {
     serverUtc: now.toISOString(),
-    scheduleRevision: 1,
-    currentTrack,
-    nextTrack,
-    offsetSec: cycleOffset,
-    visuals,
+    scheduleRevision: cycle * demoBroadcastCycle.length + currentIndex,
+    current,
+    next,
     newsHeadlines: demoNews.map((item) => ({
       id: item.id,
       title: item.title,

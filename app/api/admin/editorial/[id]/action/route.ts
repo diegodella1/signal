@@ -14,7 +14,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const input = editorialActionSchema.parse(await parseJsonBody(request));
     let editorial = await transitionEditorial(id, input.action);
     if (input.action === "generate_tts") {
-      await runJob("generate-tts", { idempotencyKey: `admin:generate-tts:${id}:${Date.now()}`, dryRun: false, batchSize: 10 });
+      await runJob("generate-tts", { idempotencyKey: `admin:generate-tts:${id}:${Date.now()}`, dryRun: false, batchSize: 1, targetId: id });
       editorial = (await listAdminEditorial()).find((item) => item.id === id) ?? editorial;
     }
     await recordAudit({ action: `editorial.${input.action}`, entityType: "editorial", entityId: id, summary: { reason: input.reason }, requestId: requestID });

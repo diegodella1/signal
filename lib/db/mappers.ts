@@ -88,7 +88,7 @@ export function mapEditorial(item: EditorialWithRelations): EditorialCandidate {
     socialScript: item.socialScript,
     socialCaption: item.socialCaption,
     shotList: item.shotList as EditorialCandidate["shotList"],
-    durationSec: audio ? Math.ceil(audio.durationMs / 1_000) : 0,
+    durationSec: audio ? audio.durationMs / 1_000 : 0,
     audioUrl: audio ? `/api/audio/${audio.id}` : null,
     primaryVisualId: item.primaryVisualId,
     visual: item.primaryVisual ? mapVisual(item.primaryVisual) : null,

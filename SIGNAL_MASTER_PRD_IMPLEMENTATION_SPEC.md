@@ -1,7 +1,7 @@
 # SIGNAL — Master PRD & Implementation Specification
 
 **Status:** MVP build contract  
-**Version:** 1.0 — 2026-08-11  
+**Version:** 1.1 — 2026-08-13
 **Audience:** Codex implementation agent, product owner, editor  
 **Product language:** English  
 **Operating mode:** public, non-commercial experiment
@@ -32,7 +32,7 @@ The MVP has one station, no login, one calm English-language host, and one visib
 - median listening session >= 20 minutes
 - 30-minute survival >= 25%
 - audio playback error rate < 2% of track starts
-- repeated editorial item in one session = 0
+- repeated editorial item inside its global cooldown = 0
 - spoken share of wall-clock time: Less <= 3%, Balanced <= 6%, More <= 9%
 - culture permalink share/copy rate measured, not target-gated for launch
 
@@ -48,7 +48,7 @@ Analytics must be privacy-light and cookieless. Store anonymous session IDs only
 - Metadata-first music-to-visual matching plus optional lightweight offline audio analysis.
 - NEWS ingestion, deduplication, editorial scoring, English scripting, factual review gates, OpenAI TTS generation, and cached audio clips.
 - CULTURE units, mandatory franchises `RABBIT_HOLE` and `RIGHT_NOW`, optional formats `THING_YOURE_LOOKING_AT`, `SOMEWHERE_IN_THE_WORLD`, and `WORTH_KNOWING`.
-- A single global music timeline with deterministic client recovery; per-session editorial scheduling at track boundaries.
+- A single global timeline for music, editorial and visuals, with deterministic live joining and recovery.
 - Session memory preventing story, topic, artist, track, and visual repetition.
 - Persistent on-image attribution overlay and public culture permalink pages.
 - Seed scripts, cron jobs, tests, observability, and production deployment.
@@ -58,7 +58,7 @@ Analytics must be privacy-light and cookieless. Store anonymous session IDs only
 - Commercial use or advertising. Monetization is a launch blocker until music and other rights are relicensed.
 - User accounts, saved preferences, follows, likes, comments, requests, chat, and user submissions.
 - Multiple stations, manual DJ console, live microphone, call-ins, podcasts, long interviews.
-- Full automatic publishing with no editorial review. NEWS can auto-publish only from allowlisted sources after passing deterministic gates; `RIGHT_NOW` requires review in MVP. `RABBIT_HOLE` is seeded and approved.
+- Unbounded automatic publishing. Safe, well-sourced NEWS may auto-publish only after deterministic profile, confidence, sensitivity and source gates; exceptions and `RIGHT_NOW` require review.
 - Scraping publisher article bodies, republishing article images, or quoting beyond short necessary fragments.
 - Generating a unique TTS clip for each listener. Clips are generated once and cached.
 - Native apps, Chromecast/AirPlay integrations, offline playback, and downloads.
@@ -72,7 +72,7 @@ The background shows a preloaded visual with a dark scrim. Centered controls sho
 On Play:
 
 1. Fetch `/api/station/state` and create an anonymous session.
-2. Start the current global track at the calculated offset when the source supports seeking; otherwise start the next scheduled track and record a recovery event.
+2. Start the current global music or editorial segment at its server-calculated live offset; otherwise request current state again and record a recovery event.
 3. Crossfade the visual only, never the audio.
 4. Hide chrome after 4 seconds of no pointer, keyboard, or touch activity.
 
@@ -84,7 +84,7 @@ When visible:
 - top-right: a non-interactive broadcast HUD with music, image, source, license, and AI-voice attribution when relevant;
 - bottom-left: track title and artist;
 - bottom-center: play/pause and volume;
-- bottom-right: NEWS selector (`Less`, `Balanced`, `More`).
+- bottom: shared playback controls and the sourced NEWS ticker. Cadence is an owner setting, never a listener preference.
 
 Controls and attribution remain visible at all times. The transmission surface contains no links, drawers, or modals; source and rights data are rendered directly in the HUD. Respect `prefers-reduced-motion`; use a simple dissolve and no Ken Burns motion in that mode.
 
@@ -112,29 +112,15 @@ SIGNAL is music-first. A “break” is one or two short editorial clips between
 | Balanced | 1–2 breaks/hour | 28 min | 1 unit/hour | 5 min/hour |
 | More | 2–3 breaks/hour | 16 min | 1–2 units/hour | 7 min/hour |
 
-Culture does not scale linearly with NEWS. `More` may add one extra culture unit, but never schedules culture twice in consecutive boundaries and never exceeds two culture units in an hour. A listener changing mode affects only future boundaries.
+Culture does not scale linearly with NEWS. `More` may add one extra culture unit, but never schedules culture twice in consecutive boundaries and never exceeds two culture units in an hour. An owner cadence change affects only future global segments.
 
-### 4.2 Boundary scheduler
+### 4.2 Global broadcast planner
 
-At each `track_ended` event the client calls `POST /api/sessions/{id}/boundary` with the finished track, actual end timestamp, and queue revision. The server locks the session row and chooses exactly one of:
+The schedule job materializes one persisted future shared by every listener. Each segment stores its exact start/end time, music or editorial source, and visual IDs. The planner runs every 15 minutes under the global schedule advisory lock, preserves the segment currently on air, and rebuilds only the following 90 minutes.
 
-1. a due NEWS break;
-2. a due CULTURE unit;
-3. the next music track.
+At every planned music boundary it chooses exactly one of a due NEWS break, a due CULTURE unit, or the next scheduled track. The existing cadence, cooldown, speech-budget and diversity policies apply to global history. An editorial segment never consumes the next scheduled track; the following segment returns to music.
 
-Selection order is not simple priority. Compute overdue ratios for NEWS and CULTURE, apply ceilings/cooldowns, then choose the highest eligible ratio. Music wins whenever neither item is due or no publishable item exists. After editorial playback the client calls the same endpoint with `kind=editorial_ended`; the response must be music.
-
-```text
-news_due = minutes_since_news / mode.news_target_gap
-culture_due = minutes_since_culture / 45
-
-eligible_news = news_due >= 1 && speech_budget_ok && unseen_news_exists
-eligible_culture = culture_due >= 1 && culture_budget_ok && unseen_culture_exists
-
-if both: choose higher due ratio; tie alternates from last_editorial_kind
-if one: choose it
-else: music
-```
+Browsers never decide programming. `GET /api/station/state` resolves the persisted current segment using server UTC and returns its elapsed offset. New listeners, resumed listeners and tabs returning from sleep join that point in the shared signal. Clients resync periodically and after focus/visibility changes. `POST /api/sessions/{id}/boundary` is retained only as a disabled compatibility route and returns `409 GLOBAL_SIGNAL_ONLY`.
 
 Hard rules:
 
@@ -143,8 +129,8 @@ Hard rules:
 - at least two full tracks between spoken breaks in More, three in Balanced, four in Less;
 - no more than two editorial clips in a break;
 - no NEWS and CULTURE in the same break in MVP;
-- if the tab slept or disconnected, discard stale queues and request current state;
-- server decisions are idempotent by `(session_id, boundary_event_id)`.
+- if the tab slept or disconnected, request current state and seek back to live;
+- global planning is serialized and future segment rows are the durable, shared decision record.
 
 ### 4.3 Music rotation
 
@@ -489,9 +475,9 @@ public/fallback/
 ```text
 Jamendo -> curated Track rows -----> Scheduler -----> browser audio element
 Met/AIC/NASA -> rights gate -> VisualAsset -> matcher -> fullscreen canvas
-RSS/APIs -> cluster -> score -> claims -> script -> verify -> TTS -> EditorialItem
+RSS/APIs -> cluster -> score -> claims -> script -> policy gates -> TTS -> EditorialItem
 Culture research/seed -> claims -> script -> review -> TTS -> EditorialItem
-                                             Scheduler at track boundary only
+Published music/editorial + visuals -> global planner -> persisted broadcast segments -> all browsers
 ```
 
 ## 11. Database schema
@@ -600,43 +586,19 @@ All responses include `requestId`; errors follow `{ error: { code, message, retr
 
 ### `GET /api/station/state`
 
-Returns server UTC, schedule revision, current/next track, offset, matched visuals, station status, and feature flags. Never returns provider secret keys.
+Returns server UTC, schedule revision, current/next global segment, current offset, exact visual sequence, station status, headlines, and feature flags. Never returns provider secret keys.
 
 ### `POST /api/sessions`
 
-Input `{ newsMode }`; returns `{ sessionId, expiresAt }`. Validate mode. Browser persists ID in `sessionStorage` only.
+Returns `{ sessionId, expiresAt }` for privacy-light analytics. Browser persists ID in `sessionStorage` only; the session cannot alter programming.
 
 ### `PATCH /api/sessions/{id}`
 
-Input `{ newsMode }`; updates future scheduling. Reject other preference fields.
+Deprecated for programming preferences. Global cadence is owner-managed in Admin.
 
 ### `POST /api/sessions/{id}/boundary`
 
-Input:
-
-```json
-{
-  "boundaryEventId": "uuid",
-  "kind": "track_ended",
-  "finishedObjectId": "uuid",
-  "finishedAt": "ISO-8601",
-  "queueRevision": 12
-}
-```
-
-Output is a discriminated union:
-
-```json
-{ "type":"music", "track":{}, "visuals":[], "queueRevision":13 }
-```
-
-or
-
-```json
-{ "type":"editorial", "item":{}, "audio":{}, "visual":{}, "queueRevision":13 }
-```
-
-Repeated event IDs return the original decision.
+Disabled compatibility endpoint. Valid requests return `409 GLOBAL_SIGNAL_ONLY`; clients must refresh `GET /api/station/state`. It cannot create a per-listener queue.
 
 ### `GET /api/signals/{slug}`
 
@@ -760,8 +722,8 @@ Seed data must include:
 
 ### Integration
 
-- boundary event idempotency under concurrent duplicate requests;
-- track always precedes editorial and editorial always returns to music;
+- global planner serialization and contiguous, non-overlapping segments;
+- track always precedes editorial and editorial always returns to the same shared music schedule;
 - expired/unpublished stories never schedule;
 - TTS job is content-hash idempotent and a failure does not publish;
 - cron authentication, locks, batching, retries, and job audit rows;
@@ -769,9 +731,9 @@ Seed data must include:
 
 ### End-to-end
 
-- desktop and mobile: load, Play, pause, volume, mode change, auto-hide, keyboard/focus;
-- simulated track end inserts due break without truncation, then resumes music;
-- two-hour accelerated session: no repeats, budgets respected, no dead air over 750 ms between local fixtures;
+- desktop and mobile: load, Play, pause, volume, live rejoin, keyboard/focus;
+- two simultaneous browsers resolve the same segment and offset; a late join starts mid-segment;
+- two-hour accelerated global timeline: no repeats, budgets respected, no dead air over 750 ms between local fixtures;
 - provider/audio/image failure fallbacks;
 - culture permalink renders source links, transcript, attribution, metadata, share/copy;
 - reduced motion, captions, screen reader names, WCAG AA contrast.
@@ -792,7 +754,7 @@ The MVP is done only when all are true:
 2. Production can play one station continuously for two hours on desktop and mobile.
 3. No music track is interrupted or spoken over; all breaks occur after `ended`.
 4. Less/Balanced/More meet cadence and speech ceilings in deterministic tests.
-5. A session never repeats the same news cluster or culture unit and respects music/visual cooldowns.
+5. The global timeline never repeats the same news cluster or culture unit inside its cooldown and respects music/visual cooldowns.
 6. At least 150 approved Jamendo tracks and 300 safe visuals are imported with complete attribution.
 7. At least 12 RABBIT_HOLE and 6 RIGHT_NOW units exist; RIGHT_NOW items have sources, review, and expiry.
 8. At least 12 current publishable NEWS clips can be generated from allowlisted inputs in staging.
@@ -812,7 +774,7 @@ Codex must implement in this order and keep the app runnable after every phase.
 2. **Database.** Add Prisma schema/migrations, seed runner, repositories, job idempotency helpers, retention flags. Prove migrations up/down on an empty DB.
 3. **Music vertical slice.** Jamendo adapter, curated import, rights fields, global six-hour schedule, audio player, play/pause/volume, recovery. Ship fixture fallback first.
 4. **Visual vertical slice.** Met/AIC/NASA adapters, rights gate, normalized records, ingestion, simple tag matcher, fullscreen renderer, auto-hide UI, attribution drawer.
-5. **Session scheduler.** Session creation, history, boundary endpoint, queue revisions, mode policies, duplicate-event transaction, accelerated two-hour tests. Still use fixture editorial audio.
+5. **Global scheduler.** Persisted broadcast segments, global history, owner cadence, safe-boundary planning, live-offset recovery and accelerated two-hour tests. Still use fixture editorial audio.
 6. **NEWS pipeline.** Allowlisted feed ingestion, canonicalization, clustering, scoring, fact packets, prompt/JSON validation, verifier, statuses, expiry/correction behavior.
 7. **OpenAI TTS.** Provider adapter, voice/instruction config, hash cache, storage, normalization, audio metadata, AI disclosure, retry/failure behavior.
 8. **CULTURE core.** Canonical unit schema, JSON seed/import/review CLI, complete prompts and gates, 12 RABBIT_HOLE + 6 RIGHT_NOW seed records, permalink pages and social-ready fields.

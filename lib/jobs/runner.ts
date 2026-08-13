@@ -23,7 +23,7 @@ const handlers: Record<JobName, JobHandler> = {
 
 class JobLocked extends Error {}
 
-export async function runJob(name: JobName, input: { idempotencyKey: string; dryRun: boolean; batchSize?: number }) {
+export async function runJob(name: JobName, input: { idempotencyKey: string; dryRun: boolean; batchSize?: number; targetId?: string }) {
   if (isDemoMode()) return { jobName: name, status: "SKIPPED" as const, stats: { demo: true, dryRun: input.dryRun } };
   const prisma = getPrisma();
   let run;
@@ -59,6 +59,7 @@ export async function runJob(name: JobName, input: { idempotencyKey: string; dry
       dryRun: input.dryRun,
       now: new Date(),
       batchSize: input.batchSize ?? 0,
+      targetId: input.targetId,
     });
     await prisma.jobRun.update({ where: { id: run.id }, data: { status: "SUCCEEDED", finishedAt: new Date(), stats: stats as Prisma.InputJsonValue } });
     return { jobName: name, status: "SUCCEEDED" as const, stats };

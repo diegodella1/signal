@@ -1,13 +1,17 @@
-import { expect, test } from "@playwright/test";
+import { expect, request as playwrightRequest, test } from "@playwright/test";
 
 test.setTimeout(90_000);
 
-test("listener sees the live HUD, starts playback and recovers a boundary", async ({ page }) => {
+test("listener sees the live HUD, starts playback and rejoins the global signal", async ({ page }) => {
+  const legacyBoundaryRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/boundary")) legacyBoundaryRequests.push(request.url());
+  });
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "SIGNAL" })).toBeVisible();
   await expect(page.locator(".signal-player")).toHaveAttribute("data-hydrated", "true", { timeout: 30_000 });
   await expect(page.getByText("Source monitor", { exact: true })).toHaveCount(0);
-  await expect(page.locator(".track-credit")).toContainText("synthetic SIGNAL demo tone");
+  await expect(page.locator(".track-credit, .editorial-card").first()).toBeVisible();
   await expect(page.locator(".visual-caption")).toContainText("original SIGNAL fallback");
   const newsCrawler = page.getByRole("region", { name: "Latest news" });
   await expect(newsCrawler).toBeVisible();
@@ -31,37 +35,45 @@ test("listener sees the live HUD, starts playback and recovers a boundary", asyn
   await playButton.click();
   await expect((await sessionResponse).ok()).toBe(true);
   const audio = page.locator("audio");
-  await expect(audio).toHaveAttribute("src", /\/api\/demo\/audio\/track-\d+/, { timeout: 30_000 });
-  await expect(page.locator(".track-title")).toBeVisible();
-  expect((await page.locator(".track-title").textContent())?.trim().length).toBeGreaterThan(0);
-  const previousSource = await audio.getAttribute("src");
-  const boundaryResponse = page.waitForResponse((response) => response.url().includes("/boundary") && response.request().method() === "POST", { timeout: 45_000 });
-  await audio.evaluate((element) => {
-    const audioElement = element as HTMLAudioElement;
-    audioElement.pause();
-    audioElement.dispatchEvent(new Event("ended", { bubbles: true }));
-  });
-  await expect((await boundaryResponse).ok()).toBe(true);
-  await expect.poll(() => audio.getAttribute("src"), { timeout: 30_000 }).not.toBe(previousSource);
+  await expect(audio).toHaveAttribute("src", /\/api\/demo\/audio\/(?:track|news|culture)-\d+/, { timeout: 30_000 });
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByRole("button", { name: "Play" })).toBeEnabled();
+  const liveStateResponse = page.waitForResponse(
+    (response) => response.url().endsWith("/api/station/state") && response.request().method() === "GET",
+    { timeout: 45_000 },
+  );
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect((await liveStateResponse).ok()).toBe(true);
+  expect(legacyBoundaryRequests).toEqual([]);
 });
 
-test("visual rotation changes the image and settles to one rendered layer", async ({ page }) => {
-  await page.clock.install();
+test("two listeners resolve the same global segment and live position", async ({}, testInfo) => {
+  const baseURL = testInfo.project.use.baseURL;
+  if (typeof baseURL !== "string") throw new Error("Playwright baseURL is required.");
+  const contextA = await playwrightRequest.newContext({ baseURL });
+  const contextB = await playwrightRequest.newContext({ baseURL });
+  await contextA.get("/api/station/state");
+
+  await expect.poll(async () => {
+    const [responseA, responseB] = await Promise.all([
+      contextA.get("/api/station/state", { headers: { "Cache-Control": "no-cache" } }),
+      contextB.get("/api/station/state", { headers: { "Cache-Control": "no-cache" } }),
+    ]);
+    const [listenerA, listenerB] = await Promise.all([responseA.json(), responseB.json()]);
+    return listenerA.current.segmentId === listenerB.current.segmentId
+      && Math.abs(listenerA.current.offsetSec - listenerB.current.offsetSec) < 1;
+  }, { timeout: 20_000 }).toBe(true);
+
+  await Promise.all([contextA.dispose(), contextB.dispose()]);
+});
+
+test("global visual renders as one settled layer", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator(".signal-player")).toHaveAttribute("data-hydrated", "true", { timeout: 30_000 });
   const current = page.locator('[data-visual-layer="current"]');
   await expect(current).toHaveCount(1);
-  await expect(page.locator(".visual-stage")).toHaveAttribute("data-visual-count", "3");
-  const firstSource = await current.getAttribute("src");
-
-  await page.clock.runFor(35_000);
-  const activeVisual = page.locator('[data-visual-layer="current"], [data-visual-layer="incoming"]').first();
-  const outgoing = page.locator('[data-visual-layer="outgoing"]');
-  await expect.poll(() => activeVisual.getAttribute("src"), { timeout: 20_000 }).not.toBe(firstSource);
-
-  await page.clock.runFor(1_300);
-  await expect(outgoing).toHaveCount(0);
-  await expect(page.locator('[data-visual-layer="current"]')).toHaveCount(1);
+  await expect(current).toHaveAttribute("src", /\/fallback\/field-\d+\.svg/);
+  await expect(page.locator('[data-visual-layer="outgoing"]')).toHaveCount(0);
 });
 
 test("owner can sign in and reorder the station", async ({ page }) => {

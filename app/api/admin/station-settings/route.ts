@@ -17,6 +17,7 @@ export async function PATCH(request: Request) {
       entityId: "global",
       summary: {
         fields: Object.keys(input),
+        editorialProfileCharacters: input.editorialProfile?.length,
         writerPromptCharacters: input.newsWriterPrompt?.length,
         verifierPromptCharacters: input.newsVerifierPrompt?.length,
         voiceInstructionsCharacters: input.ttsInstructions?.length,
