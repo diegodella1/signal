@@ -20,5 +20,12 @@ describe("station settings", () => {
     const automation = await updateStationSettings({ newsAutomationEnabled: !profile.newsAutomationEnabled });
     expect(automation.editorialPromptVersion).toBe(profile.editorialPromptVersion);
     expect(automation.newsAutomationEnabled).toBe(!profile.newsAutomationEnabled);
+
+    const fullStop = await updateStationSettings({ operationsPaused: !automation.operationsPaused });
+    expect(fullStop.operationsPaused).toBe(!automation.operationsPaused);
+    expect(fullStop.editorialPromptVersion).toBe(automation.editorialPromptVersion);
+    expect(fullStop.ttsInstructionsVersion).toBe(automation.ttsInstructionsVersion);
+
+    await updateStationSettings({ operationsPaused: before.operationsPaused });
   });
 });

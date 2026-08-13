@@ -49,6 +49,7 @@ async function seed() {
       id: "global",
       newsMode: "BALANCED",
       newsAutomationEnabled: false,
+      operationsPaused: false,
       editorialProfile: defaultEditorialProfile,
       editorialModel: getEnv().OPENAI_EDITORIAL_MODEL,
       newsWriterPrompt: defaultNewsWriterPrompt,

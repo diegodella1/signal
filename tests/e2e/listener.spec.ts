@@ -156,4 +156,16 @@ test("owner can sign in and reorder the station", async ({ page }) => {
     await expect(card).toHaveAttribute("data-visual-status", "ready");
     await expect.poll(() => card.locator("img").evaluate((image) => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
   }
+
+  await page.getByRole("button", { name: "Operations" }).click();
+  const fullStop = page.getByRole("button", { name: "Engage Full stop" });
+  await expect(fullStop).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await fullStop.click();
+  await expect(page.getByRole("heading", { name: "Full stop engaged" })).toBeVisible();
+  await expect(page.locator(".operation-actions button").first()).toBeDisabled();
+
+  await page.getByRole("button", { name: "Resume operations" }).click();
+  await expect(page.getByRole("heading", { name: "Automation running" })).toBeVisible();
+  await expect(page.locator(".operation-actions button").first()).toBeEnabled();
 });

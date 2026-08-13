@@ -68,6 +68,8 @@ pnpm providers:smoke
 
 The admin Operations page exposes recent jobs and manual bounded runs. Failed jobs do not partially publish editorial content.
 
+The red **Full stop** breaker at the top of `/admin` is the station-wide cost stop. Engaging it preserves prompts, sources, voices and every other setting, but prevents all scheduled jobs, manual job runs, provider imports, OpenAI script generation and OpenAI speech generation from starting. A job already inside its provider call may finish; later jobs are skipped before a run or provider client is opened. The public site stays reachable and the already materialized broadcast future winds down normally. Releasing Full stop resumes work on the next scheduler cycle.
+
 Voice/style changes apply only to new generations. The owner console increments separate editorial-prompt and speech-instruction revisions; existing scripts and cached audio remain immutable. The OpenAI API key is never returned to the browser or stored in station settings.
 
 NEWS automation starts disabled after migration. Review `/admin` → Voice & style and News sources, then enable Automatic news in Overview. Safe low/medium-sensitivity items at 85% confidence or higher proceed through cached TTS and publication. High-sensitivity, low-confidence, or otherwise exceptional items remain in Editorial review; profile mismatches are rejected. Disabling a source preserves imported documents and audit history.

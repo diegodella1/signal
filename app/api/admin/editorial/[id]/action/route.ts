@@ -5,6 +5,7 @@ import { errorResponse, jsonWithRequestId, requestId } from "@/lib/api/errors";
 import { authorizeAdminRequest } from "@/lib/auth/admin-request";
 import { editorialActionSchema, uuidSchema } from "@/lib/domain/schemas";
 import { runJob } from "@/lib/jobs/runner";
+import { assertOperationsActive } from "@/lib/station/operations";
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const requestID = requestId(request);
@@ -12,6 +13,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     await authorizeAdminRequest(request, true);
     const id = uuidSchema.parse((await context.params).id);
     const input = editorialActionSchema.parse(await parseJsonBody(request));
+    if (input.action === "generate_tts") await assertOperationsActive();
     let editorial = await transitionEditorial(id, input.action);
     if (input.action === "generate_tts") {
       await runJob("generate-tts", { idempotencyKey: `admin:generate-tts:${id}:${Date.now()}`, dryRun: false, batchSize: 1, targetId: id });

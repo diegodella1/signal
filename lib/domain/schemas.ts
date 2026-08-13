@@ -9,6 +9,7 @@ export const createSessionSchema = z.object({}).strict();
 export const stationSettingsUpdateSchema = z.object({
   newsMode: newsModeSchema.optional(),
   newsAutomationEnabled: z.boolean().optional(),
+  operationsPaused: z.boolean().optional(),
   editorialProfile: z.string().trim().min(80).max(8_000).optional(),
   editorialModel: modelIdSchema.optional(),
   newsWriterPrompt: z.string().trim().min(80).max(8_000).optional(),

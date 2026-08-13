@@ -11,6 +11,7 @@ export const defaultTtsInstructions = `Calm international public-radio delivery.
 export type StationSettings = {
   newsMode: NewsMode;
   newsAutomationEnabled: boolean;
+  operationsPaused: boolean;
   editorialProfile: string;
   editorialModel: string;
   newsWriterPrompt: string;

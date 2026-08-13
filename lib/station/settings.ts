@@ -21,6 +21,7 @@ function defaults(): StationSettings {
   return {
     newsMode: "BALANCED",
     newsAutomationEnabled: false,
+    operationsPaused: false,
     editorialProfile: defaultEditorialProfile,
     editorialModel: env.OPENAI_EDITORIAL_MODEL,
     newsWriterPrompt: defaultNewsWriterPrompt,
@@ -38,6 +39,7 @@ function defaults(): StationSettings {
 const toSettings = (row: StationSettings): StationSettings => ({
   newsMode: row.newsMode,
   newsAutomationEnabled: row.newsAutomationEnabled,
+  operationsPaused: row.operationsPaused,
   editorialProfile: row.editorialProfile,
   editorialModel: row.editorialModel,
   newsWriterPrompt: row.newsWriterPrompt,
@@ -57,6 +59,7 @@ function createData(overrides: StationSettingsUpdate = {}) {
     id: "global",
     newsMode: value.newsMode,
     newsAutomationEnabled: value.newsAutomationEnabled,
+    operationsPaused: value.operationsPaused,
     editorialProfile: value.editorialProfile,
     editorialModel: value.editorialModel,
     newsWriterPrompt: value.newsWriterPrompt,

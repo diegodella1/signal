@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUp, Check, CircleAlert, ImageOff, LoaderCircle, LogOut, Play, RefreshCw, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, CircleAlert, ImageOff, LoaderCircle, LogOut, Play, Power, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { NewsMode, Track, VisualAsset } from "@/lib/domain/types";
@@ -343,6 +343,21 @@ export function AdminConsole() {
     }
   }
 
+  async function setOperationsPaused(operationsPaused: boolean) {
+    if (operationsPaused && !window.confirm("Engage Full stop? New jobs, provider imports, OpenAI writing and speech generation will stop. A job already in progress may finish.")) return;
+    const result = await mutate(
+      () => adminRequest<{ settings: StationSettings }>("/api/admin/station-settings", {
+        method: "PATCH",
+        body: JSON.stringify({ operationsPaused }),
+      }),
+      operationsPaused ? "Full stop engaged. New operations are blocked." : "Operations resumed.",
+    );
+    if (result) {
+      setDashboard((value) => value ? { ...value, settings: result.settings } : value);
+      setSettingsDraft(result.settings);
+    }
+  }
+
   async function saveVoiceSettings() {
     if (!settingsDraft) return;
     const result = await mutate(
@@ -394,6 +409,28 @@ export function AdminConsole() {
         </header>
         {notice ? <div className="admin-notice" role="status" aria-live="polite"><Check size={16} aria-hidden="true" /> {notice}</div> : null}
         {error ? <div className="admin-error" role="alert"><CircleAlert size={16} aria-hidden="true" /> {error}<button onClick={() => setError(undefined)} aria-label="Dismiss"><X size={15} aria-hidden="true" /></button></div> : null}
+        {dashboard ? (
+          <section className="admin-full-stop" data-paused={String(dashboard.settings.operationsPaused)} aria-labelledby="full-stop-title">
+            <div>
+              <span className="eyebrow">Master operations</span>
+              <div className="admin-full-stop-state"><i aria-hidden="true" /><h2 id="full-stop-title">{dashboard.settings.operationsPaused ? "Full stop engaged" : "Automation running"}</h2></div>
+              <p id="full-stop-description">{dashboard.settings.operationsPaused
+                ? "No new scheduled job, provider import, OpenAI script or speech generation can start. The site stays reachable; already planned audio winds down normally."
+                : "Scheduled jobs and manual provider actions are allowed. Full stop preserves every setting while blocking new external work."}</p>
+            </div>
+            <button
+              type="button"
+              aria-pressed={dashboard.settings.operationsPaused}
+              aria-describedby="full-stop-description"
+              aria-label={dashboard.settings.operationsPaused ? "Resume operations" : "Engage Full stop"}
+              disabled={busy}
+              onClick={() => void setOperationsPaused(!dashboard.settings.operationsPaused)}
+            >
+              <Power size={22} aria-hidden="true" />
+              <span><strong>{dashboard.settings.operationsPaused ? "RESUME" : "FULL STOP"}</strong><small>{dashboard.settings.operationsPaused ? "Allow new work" : "Block new work"}</small></span>
+            </button>
+          </section>
+        ) : null}
 
         {section === "overview" ? (
           <div className="admin-section-stack">
@@ -427,7 +464,7 @@ export function AdminConsole() {
         {section === "music" ? (
           <section className="admin-panel">
             <div className="panel-heading"><div><span className="eyebrow">Licensed catalog</span><h2>{tracks.length} tracks</h2></div><label className="admin-search"><Search size={15} aria-hidden="true" /><span className="sr-only">Search music</span><input name="catalog-search" autoComplete="off" spellCheck={false} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Artist or title…" /></label></div>
-            <div className="catalog-import"><label htmlFor="jamendo-ids"><span className="eyebrow">Import from Jamendo</span><input id="jamendo-ids" name="jamendo-ids" autoComplete="off" spellCheck={false} inputMode="numeric" value={jamendoIds} onChange={(event) => setJamendoIds(event.target.value)} placeholder="Example: 12345, 67890…" /></label><div className="catalog-import-actions"><button className="admin-primary" onClick={() => void discoverJamendo()} disabled={busy}>{busy ? "Working…" : "Find featured mix"}</button><button onClick={() => void importJamendo()} disabled={busy}>Import IDs</button></div><p>Featured mix uses Jamendo’s curated catalog across eight genres. Every track stays off air until you verify attribution, license, and fit.</p></div>
+            <div className="catalog-import"><label htmlFor="jamendo-ids"><span className="eyebrow">Import from Jamendo</span><input id="jamendo-ids" name="jamendo-ids" autoComplete="off" spellCheck={false} inputMode="numeric" value={jamendoIds} onChange={(event) => setJamendoIds(event.target.value)} placeholder="Example: 12345, 67890…" /></label><div className="catalog-import-actions"><button className="admin-primary" onClick={() => void discoverJamendo()} disabled={busy || dashboard?.settings.operationsPaused}>{busy ? "Working…" : "Find featured mix"}</button><button onClick={() => void importJamendo()} disabled={busy || dashboard?.settings.operationsPaused}>Import IDs</button></div><p>Featured mix uses Jamendo’s curated catalog across eight genres. Every track stays off air until you verify attribution, license, and fit.</p></div>
             <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Track</th><th>License</th><th>Rating</th><th>On air</th></tr></thead><tbody>
               {filteredTracks.map((track) => <tr key={track.id}><td><strong>{track.title}</strong><small>{track.artistName} · {Math.round(track.durationSec / 60)} min</small></td><td><a href={track.licenseUrl} target="_blank" rel="noreferrer">{track.licenseCode ?? "View"}</a></td><td><select aria-label={`Rating for ${track.title}`} value={track.curatorRating} onChange={(event) => void patchTrack(track, { curatorRating: Number(event.target.value) })}>{[1, .9, .8, .7, .6, .5, .4].map((rating) => <option key={rating} value={rating}>{rating.toFixed(1)}</option>)}</select></td><td><label className="toggle-only"><input type="checkbox" checked={track.active} onChange={(event) => void patchTrack(track, { active: event.target.checked })} /><span className="sr-only">Active {track.title}</span></label></td></tr>)}
             </tbody></table></div>
@@ -457,7 +494,7 @@ export function AdminConsole() {
                   <summary>{item.sources.length} linked {item.sources.length === 1 ? "source" : "sources"}</summary>
                   {item.sources.length > 0 ? <ul>{item.sources.map((source) => <li key={source.id}><span><strong>{source.publisher}</strong><small>{source.title}</small></span><time>{source.publishedAt ? dateTimeFormat.format(new Date(source.publishedAt)) : "Date unavailable"}</time><a href={source.url} target="_blank" rel="noreferrer">Open source</a></li>)}</ul> : <p>No source documents linked.</p>}
                 </details>
-                <footer><span>Confidence {Math.round(item.confidence * 100)}%</span><div><button onClick={() => void editorialAction(item, "reject")} disabled={item.status === "REJECTED" || item.status === "EXPIRED"}>Reject</button><button onClick={() => void editorialAction(item, "approve")} disabled={!(["REVIEW", "TTS_FAILED"] as string[]).includes(item.status)}>Approve</button><button onClick={() => void editorialAction(item, "generate_tts")} disabled={item.status !== "APPROVED" || Boolean(item.audioUrl)}>Generate speech</button><button className="admin-primary" onClick={() => void editorialAction(item, "publish")} disabled={item.status !== "APPROVED" || !item.audioUrl}><Play size={13} aria-hidden="true" /> Publish</button></div></footer>
+                <footer><span>Confidence {Math.round(item.confidence * 100)}%</span><div><button onClick={() => void editorialAction(item, "reject")} disabled={item.status === "REJECTED" || item.status === "EXPIRED"}>Reject</button><button onClick={() => void editorialAction(item, "approve")} disabled={!(["REVIEW", "TTS_FAILED"] as string[]).includes(item.status)}>Approve</button><button onClick={() => void editorialAction(item, "generate_tts")} disabled={item.status !== "APPROVED" || Boolean(item.audioUrl) || dashboard?.settings.operationsPaused}>Generate speech</button><button className="admin-primary" onClick={() => void editorialAction(item, "publish")} disabled={item.status !== "APPROVED" || !item.audioUrl}><Play size={13} aria-hidden="true" /> Publish</button></div></footer>
               </article>
             ))}</div>
           </section>
@@ -517,7 +554,7 @@ export function AdminConsole() {
         ) : null}
 
         {section === "operations" ? (
-          <div className="admin-section-stack"><section className="admin-panel"><div className="panel-heading"><div><span className="eyebrow">Background work</span><h2>Jobs</h2></div></div><div className="operation-actions">{["refresh-schedule", "ingest-news", "build-news", "generate-tts", "ingest-visuals", "cleanup"].map((name) => <button key={name} onClick={() => void runOperation(name)} disabled={busy}>{name}</button>)}</div>{dashboard?.jobs.length ? <div className="job-list">{dashboard.jobs.map((job) => <div key={job.id}><span className="status-dot" data-status={job.status} /><strong>{job.jobName}</strong><span>{job.status}</span><time>{dateTimeFormat.format(new Date(job.startedAt))}</time></div>)}</div> : <p className="empty-copy">No durable job runs yet. Demo mode keeps all external providers offline.</p>}</section><section className="admin-panel"><div className="panel-heading"><div><span className="eyebrow">Accountability</span><h2>Audit trail</h2></div></div><div className="job-list">{dashboard?.audit.map((entry) => <div key={entry.id}><span className="status-dot" data-status="SUCCEEDED" /><strong>{entry.action}</strong><span>{entry.entityType}</span><time>{dateTimeFormat.format(new Date(entry.occurredAt))}</time></div>)}</div></section></div>
+          <div className="admin-section-stack"><section className="admin-panel"><div className="panel-heading"><div><span className="eyebrow">Background work</span><h2>Jobs</h2></div></div><div className="operation-actions">{["refresh-schedule", "ingest-news", "build-news", "generate-tts", "ingest-visuals", "cleanup"].map((name) => <button key={name} onClick={() => void runOperation(name)} disabled={busy || dashboard?.settings.operationsPaused}>{name}</button>)}</div>{dashboard?.jobs.length ? <div className="job-list">{dashboard.jobs.map((job) => <div key={job.id}><span className="status-dot" data-status={job.status} /><strong>{job.jobName}</strong><span>{job.status}</span><time>{dateTimeFormat.format(new Date(job.startedAt))}</time></div>)}</div> : <p className="empty-copy">No durable job runs yet. Demo mode keeps all external providers offline.</p>}</section><section className="admin-panel"><div className="panel-heading"><div><span className="eyebrow">Accountability</span><h2>Audit trail</h2></div></div><div className="job-list">{dashboard?.audit.map((entry) => <div key={entry.id}><span className="status-dot" data-status="SUCCEEDED" /><strong>{entry.action}</strong><span>{entry.entityType}</span><time>{dateTimeFormat.format(new Date(entry.occurredAt))}</time></div>)}</div></section></div>
         ) : null}
       </section>
     </main>

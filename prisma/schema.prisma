@@ -64,6 +64,7 @@ model StationConfig {
   id                     String   @id @default("global")
   newsMode               NewsMode @default(BALANCED) @map("news_mode")
   newsAutomationEnabled  Boolean  @default(false) @map("news_automation_enabled")
+  operationsPaused       Boolean  @default(false) @map("operations_paused")
   editorialProfile       String   @map("editorial_profile")
   editorialModel         String   @default("gpt-4.1-mini-2025-04-14") @map("editorial_model")
   newsWriterPrompt       String   @map("news_writer_prompt")
