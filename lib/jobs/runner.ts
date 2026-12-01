@@ -11,6 +11,7 @@ import { ingestNews } from "@/lib/jobs/ingest-news";
 import { ingestVisuals } from "@/lib/jobs/ingest-visuals";
 import { refreshSchedule } from "@/lib/jobs/refresh-schedule";
 import type { JobHandler, JobName, JobStats } from "@/lib/jobs/types";
+import { getStationSettings } from "@/lib/station/settings";
 
 const handlers: Record<JobName, JobHandler> = {
   "refresh-schedule": refreshSchedule,
@@ -21,10 +22,17 @@ const handlers: Record<JobName, JobHandler> = {
   cleanup,
 };
 
-class JobLocked extends Error {}
+class JobSkipped extends Error {
+  constructor(readonly reason: "already_running" | "full_stop") {
+    super(reason);
+  }
+}
 
-export async function runJob(name: JobName, input: { idempotencyKey: string; dryRun: boolean; batchSize?: number }) {
+export async function runJob(name: JobName, input: { idempotencyKey: string; dryRun: boolean; batchSize?: number; targetId?: string }) {
   if (isDemoMode()) return { jobName: name, status: "SKIPPED" as const, stats: { demo: true, dryRun: input.dryRun } };
+  if ((await getStationSettings()).operationsPaused) {
+    return { jobName: name, status: "SKIPPED" as const, stats: { reason: "full_stop", dryRun: input.dryRun } };
+  }
   const prisma = getPrisma();
   let run;
   try {
@@ -53,21 +61,23 @@ export async function runJob(name: JobName, input: { idempotencyKey: string; dry
     await lockClient.connect();
     const result = await lockClient.query<{ locked: boolean }>("SELECT pg_try_advisory_lock(hashtext($1)) AS locked", [name]);
     locked = result.rows[0]?.locked ?? false;
-    if (!locked) throw new JobLocked();
+    if (!locked) throw new JobSkipped("already_running");
+    if ((await getStationSettings()).operationsPaused) throw new JobSkipped("full_stop");
     const stats = await handlers[name]({
       tx: prisma as unknown as Prisma.TransactionClient,
       dryRun: input.dryRun,
       now: new Date(),
       batchSize: input.batchSize ?? 0,
+      targetId: input.targetId,
     });
     await prisma.jobRun.update({ where: { id: run.id }, data: { status: "SUCCEEDED", finishedAt: new Date(), stats: stats as Prisma.InputJsonValue } });
     return { jobName: name, status: "SUCCEEDED" as const, stats };
   } catch (error) {
-    const locked = error instanceof JobLocked;
-    const status = locked ? "SKIPPED" : "FAILED";
-    const stats: JobStats = locked ? { reason: "already_running" } : {};
-    await prisma.jobRun.update({ where: { id: run.id }, data: { status, finishedAt: new Date(), stats: stats as Prisma.InputJsonValue, error: locked ? null : String(error).slice(0, 4_000) } });
-    if (!locked) throw error;
+    const skipped = error instanceof JobSkipped;
+    const status = skipped ? "SKIPPED" : "FAILED";
+    const stats: JobStats = skipped ? { reason: error.reason } : {};
+    await prisma.jobRun.update({ where: { id: run.id }, data: { status, finishedAt: new Date(), stats: stats as Prisma.InputJsonValue, error: skipped ? null : String(error).slice(0, 4_000) } });
+    if (!skipped) throw error;
     return { jobName: name, status: "SKIPPED" as const, stats };
   } finally {
     if (locked) await lockClient.query("SELECT pg_advisory_unlock(hashtext($1))", [name]).catch(() => undefined);

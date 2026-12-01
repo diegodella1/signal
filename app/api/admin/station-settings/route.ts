@@ -11,12 +11,19 @@ export async function PATCH(request: Request) {
     await authorizeAdminRequest(request, true);
     const input = stationSettingsUpdateSchema.parse(await parseJsonBody(request));
     const settings = await updateStationSettings(input);
+    const action = input.operationsPaused === undefined
+      ? "station.settings.update"
+      : input.operationsPaused
+        ? "station.full_stop.engage"
+        : "station.full_stop.release";
     await recordAudit({
-      action: "station.settings.update",
+      action,
       entityType: "station_config",
       entityId: "global",
       summary: {
         fields: Object.keys(input),
+        operationsPaused: input.operationsPaused,
+        editorialProfileCharacters: input.editorialProfile?.length,
         writerPromptCharacters: input.newsWriterPrompt?.length,
         verifierPromptCharacters: input.newsVerifierPrompt?.length,
         voiceInstructionsCharacters: input.ttsInstructions?.length,

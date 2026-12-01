@@ -55,89 +55,98 @@ enum JobStatus {
   SKIPPED
 }
 
+enum BroadcastSegmentKind {
+  MUSIC
+  EDITORIAL
+}
+
 model StationConfig {
-  id                    String   @id @default("global")
-  newsMode              NewsMode @default(BALANCED) @map("news_mode")
-  editorialModel        String   @default("gpt-4.1-mini-2025-04-14") @map("editorial_model")
-  newsWriterPrompt      String   @map("news_writer_prompt")
-  newsVerifierPrompt    String   @map("news_verifier_prompt")
-  editorialPromptVersion Int     @default(1) @map("editorial_prompt_version")
-  ttsModel              String   @default("gpt-audio-1.5") @map("tts_model")
-  ttsVoice              String   @default("cedar") @map("tts_voice")
-  ttsFallbackModel      String   @default("tts-1-hd") @map("tts_fallback_model")
-  ttsFallbackVoice      String   @default("nova") @map("tts_fallback_voice")
-  ttsInstructions       String   @map("tts_instructions")
-  ttsInstructionsVersion Int     @default(1) @map("tts_instructions_version")
-  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                     String   @id @default("global")
+  newsMode               NewsMode @default(BALANCED) @map("news_mode")
+  newsAutomationEnabled  Boolean  @default(false) @map("news_automation_enabled")
+  operationsPaused       Boolean  @default(false) @map("operations_paused")
+  editorialProfile       String   @map("editorial_profile")
+  editorialModel         String   @default("gpt-4.1-mini-2025-04-14") @map("editorial_model")
+  newsWriterPrompt       String   @map("news_writer_prompt")
+  newsVerifierPrompt     String   @map("news_verifier_prompt")
+  editorialPromptVersion Int      @default(1) @map("editorial_prompt_version")
+  ttsModel               String   @default("gpt-audio-1.5") @map("tts_model")
+  ttsVoice               String   @default("cedar") @map("tts_voice")
+  ttsFallbackModel       String   @default("tts-1-hd") @map("tts_fallback_model")
+  ttsFallbackVoice       String   @default("nova") @map("tts_fallback_voice")
+  ttsInstructions        String   @map("tts_instructions")
+  ttsInstructionsVersion Int      @default(1) @map("tts_instructions_version")
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("station_config")
 }
 
 model Track {
-  id                  String            @id @default(uuid()) @db.Uuid
-  provider            String            @default("JAMENDO")
-  providerId          String            @unique @map("provider_id")
+  id                  String             @id @default(uuid()) @db.Uuid
+  provider            String             @default("JAMENDO")
+  providerId          String             @unique @map("provider_id")
   title               String
-  artistId            String            @map("artist_id")
-  artistName          String            @map("artist_name")
-  albumId             String?           @map("album_id")
-  albumName           String?           @map("album_name")
-  durationSec         Int               @map("duration_sec")
-  streamUrl           String            @map("stream_url")
-  artworkUrl          String?           @map("artwork_url")
-  sourceUrl           String            @map("source_url")
-  licenseUrl          String            @map("license_url")
-  licenseCode         String?           @map("license_code")
-  creditLine          String            @map("credit_line")
-  tags                String[]          @default([])
-  curatorRating       Decimal           @default(0.5) @map("curator_rating") @db.Decimal(3, 2)
+  artistId            String             @map("artist_id")
+  artistName          String             @map("artist_name")
+  albumId             String?            @map("album_id")
+  albumName           String?            @map("album_name")
+  durationSec         Int                @map("duration_sec")
+  streamUrl           String             @map("stream_url")
+  artworkUrl          String?            @map("artwork_url")
+  sourceUrl           String             @map("source_url")
+  licenseUrl          String             @map("license_url")
+  licenseCode         String?            @map("license_code")
+  creditLine          String             @map("credit_line")
+  tags                String[]           @default([])
+  curatorRating       Decimal            @default(0.5) @map("curator_rating") @db.Decimal(3, 2)
   bpm                 Decimal?
   energy              Decimal?
   brightness          Decimal?
   danceability        Decimal?
   popularity          Decimal?
-  visualMatchCoverage Decimal?          @map("visual_match_coverage")
-  active              Boolean           @default(false)
-  rightsCheckedAt     DateTime?         @map("rights_checked_at") @db.Timestamptz(6)
-  metadata            Json              @default("{}")
-  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  visualMatchCoverage Decimal?           @map("visual_match_coverage")
+  active              Boolean            @default(false)
+  rightsCheckedAt     DateTime?          @map("rights_checked_at") @db.Timestamptz(6)
+  metadata            Json               @default("{}")
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   schedules           StationSchedule[]
+  broadcastSegments   BroadcastSegment[]
 
   @@index([active, artistId])
   @@map("tracks")
 }
 
 model VisualAsset {
-  id               String             @id @default(uuid()) @db.Uuid
-  provider         VisualProvider
-  providerId       String             @map("provider_id")
-  sourceUrl        String             @map("source_url")
-  imageUrl         String             @map("image_url")
-  thumbnailUrl     String?            @map("thumbnail_url")
-  title            String
-  creator          String?
-  dateLabel        String?            @map("date_label")
-  medium           String?
-  department       String?
-  description      String?
-  rightsStatus     VisualRightsStatus @map("rights_status")
-  licenseUrl       String?            @map("license_url")
-  creditLine       String             @map("credit_line")
-  rightsNotes      String?            @map("rights_notes")
-  width            Int?
-  height           Int?
-  dominantColors   String[]           @default([]) @map("dominant_colors")
-  brightness       Decimal?
-  visualEnergy     Decimal?           @map("visual_energy")
-  density          Decimal?
-  tags             String[]           @default([])
-  moodTags         String[]           @default([]) @map("mood_tags")
-  safeForDisplay   Boolean            @default(false) @map("safe_for_display")
-  reviewedAt       DateTime?          @map("reviewed_at") @db.Timestamptz(6)
-  metadata         Json               @default("{}")
-  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  editorialItems   EditorialItem[]
+  id             String             @id @default(uuid()) @db.Uuid
+  provider       VisualProvider
+  providerId     String             @map("provider_id")
+  sourceUrl      String             @map("source_url")
+  imageUrl       String             @map("image_url")
+  thumbnailUrl   String?            @map("thumbnail_url")
+  title          String
+  creator        String?
+  dateLabel      String?            @map("date_label")
+  medium         String?
+  department     String?
+  description    String?
+  rightsStatus   VisualRightsStatus @map("rights_status")
+  licenseUrl     String?            @map("license_url")
+  creditLine     String             @map("credit_line")
+  rightsNotes    String?            @map("rights_notes")
+  width          Int?
+  height         Int?
+  dominantColors String[]           @default([]) @map("dominant_colors")
+  brightness     Decimal?
+  visualEnergy   Decimal?           @map("visual_energy")
+  density        Decimal?
+  tags           String[]           @default([])
+  moodTags       String[]           @default([]) @map("mood_tags")
+  safeForDisplay Boolean            @default(false) @map("safe_for_display")
+  reviewedAt     DateTime?          @map("reviewed_at") @db.Timestamptz(6)
+  metadata       Json               @default("{}")
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  editorialItems EditorialItem[]
 
   @@unique([provider, providerId])
   @@index([safeForDisplay, provider])
@@ -145,61 +154,83 @@ model VisualAsset {
 }
 
 model SourceDocument {
-  id            String                   @id @default(uuid()) @db.Uuid
-  canonicalUrl  String                   @unique @map("canonical_url")
-  publisher     String
-  title         String
-  publishedAt   DateTime?                @map("published_at") @db.Timestamptz(6)
-  retrievedAt   DateTime                 @map("retrieved_at") @db.Timestamptz(6)
-  sourceType    String                   @map("source_type")
-  excerpt       String?
-  contentHash   String                   @map("content_hash")
-  metadata      Json                     @default("{}")
-  editorials    EditorialSource[]
-  newsClusters  NewsClusterDocument[]
+  id           String                @id @default(uuid()) @db.Uuid
+  newsFeedId   String?               @map("news_feed_id") @db.Uuid
+  canonicalUrl String                @unique @map("canonical_url")
+  publisher    String
+  title        String
+  publishedAt  DateTime?             @map("published_at") @db.Timestamptz(6)
+  retrievedAt  DateTime              @map("retrieved_at") @db.Timestamptz(6)
+  sourceType   String                @map("source_type")
+  excerpt      String?
+  contentHash  String                @map("content_hash")
+  metadata     Json                  @default("{}")
+  newsFeed     NewsFeed?             @relation(fields: [newsFeedId], references: [id], onDelete: SetNull)
+  editorials   EditorialSource[]
+  newsClusters NewsClusterDocument[]
 
+  @@index([newsFeedId])
   @@map("source_documents")
 }
 
+model NewsFeed {
+  id                String           @id @default(uuid()) @db.Uuid
+  publisher         String
+  url               String           @unique
+  quality           Decimal          @default(0.7) @db.Decimal(3, 2)
+  active            Boolean          @default(true)
+  lastAttemptAt     DateTime?        @map("last_attempt_at") @db.Timestamptz(6)
+  lastSuccessAt     DateTime?        @map("last_success_at") @db.Timestamptz(6)
+  lastError         String?          @map("last_error")
+  lastImportedCount Int              @default(0) @map("last_imported_count")
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sourceDocuments   SourceDocument[]
+
+  @@index([active, publisher])
+  @@map("news_feeds")
+}
+
 model EditorialItem {
-  id                 String                    @id @default(uuid()) @db.Uuid
-  kind               EditorialKind
-  franchise          String?
-  clusterId          String?                   @map("cluster_id") @db.Uuid
-  slug               String?                   @unique
-  status             EditorialStatus
-  title              String
-  dek                String?
-  hook               String?
-  radioScript        String                    @map("radio_script")
-  webBodyMd          String?                   @map("web_body_md")
-  socialScript       String?                   @map("social_script")
-  socialCaption      String?                   @map("social_caption")
-  shotList           Json                      @default("[]") @map("shot_list")
+  id                  String                   @id @default(uuid()) @db.Uuid
+  kind                EditorialKind
+  franchise           String?
+  clusterId           String?                  @map("cluster_id") @db.Uuid
+  slug                String?                  @unique
+  status              EditorialStatus
+  title               String
+  dek                 String?
+  hook                String?
+  radioScript         String                   @map("radio_script")
+  webBodyMd           String?                  @map("web_body_md")
+  socialScript        String?                  @map("social_script")
+  socialCaption       String?                  @map("social_caption")
+  shotList            Json                     @default("[]") @map("shot_list")
   fallbackVisualQuery String[]                 @default([]) @map("fallback_visual_query")
-  topics             String[]                  @default([])
-  entities           String[]                  @default([])
-  places             String[]                  @default([])
-  score              Decimal
-  scoreComponents    Json                      @default("{}") @map("score_components")
-  confidence         Decimal
-  sensitivity        Sensitivity
-  evergreen          Boolean                   @default(false)
-  validFrom          DateTime                  @map("valid_from") @db.Timestamptz(6)
-  expiresAt          DateTime?                 @map("expires_at") @db.Timestamptz(6)
-  primaryVisualId    String?                   @map("primary_visual_id") @db.Uuid
-  sourceClaims       Json                      @map("source_claims")
-  version            Int                       @default(1)
-  reviewedBy         String?                   @map("reviewed_by")
-  reviewedAt         DateTime?                 @map("reviewed_at") @db.Timestamptz(6)
-  publishedAt        DateTime?                 @map("published_at") @db.Timestamptz(6)
-  createdAt          DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  cluster            NewsCluster?              @relation(fields: [clusterId], references: [id])
-  primaryVisual      VisualAsset?              @relation(fields: [primaryVisualId], references: [id])
-  sources            EditorialSource[]
-  audioAssets        AudioAsset[]
-  generationRuns     EditorialGenerationRun[]
+  topics              String[]                 @default([])
+  entities            String[]                 @default([])
+  places              String[]                 @default([])
+  score               Decimal
+  scoreComponents     Json                     @default("{}") @map("score_components")
+  confidence          Decimal
+  sensitivity         Sensitivity
+  evergreen           Boolean                  @default(false)
+  validFrom           DateTime                 @map("valid_from") @db.Timestamptz(6)
+  expiresAt           DateTime?                @map("expires_at") @db.Timestamptz(6)
+  primaryVisualId     String?                  @map("primary_visual_id") @db.Uuid
+  sourceClaims        Json                     @map("source_claims")
+  version             Int                      @default(1)
+  reviewedBy          String?                  @map("reviewed_by")
+  reviewedAt          DateTime?                @map("reviewed_at") @db.Timestamptz(6)
+  publishedAt         DateTime?                @map("published_at") @db.Timestamptz(6)
+  createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  cluster             NewsCluster?             @relation(fields: [clusterId], references: [id])
+  primaryVisual       VisualAsset?             @relation(fields: [primaryVisualId], references: [id])
+  sources             EditorialSource[]
+  audioAssets         AudioAsset[]
+  generationRuns      EditorialGenerationRun[]
+  broadcastSegments   BroadcastSegment[]
 
   @@index([status, kind, validFrom, expiresAt])
   @@index([clusterId])
@@ -207,10 +238,10 @@ model EditorialItem {
 }
 
 model EditorialSource {
-  editorialItemId String         @map("editorial_item_id") @db.Uuid
-  sourceDocumentId String        @map("source_document_id") @db.Uuid
-  editorialItem   EditorialItem  @relation(fields: [editorialItemId], references: [id], onDelete: Cascade)
-  sourceDocument  SourceDocument @relation(fields: [sourceDocumentId], references: [id])
+  editorialItemId  String         @map("editorial_item_id") @db.Uuid
+  sourceDocumentId String         @map("source_document_id") @db.Uuid
+  editorialItem    EditorialItem  @relation(fields: [editorialItemId], references: [id], onDelete: Cascade)
+  sourceDocument   SourceDocument @relation(fields: [sourceDocumentId], references: [id])
 
   @@id([editorialItemId, sourceDocumentId])
   @@map("editorial_sources")
@@ -275,26 +306,47 @@ model BoundaryDecision {
   id              String   @id @default(uuid()) @db.Uuid
   sessionId       String   @map("session_id") @db.Uuid
   boundaryEventId String   @map("boundary_event_id") @db.Uuid
-  response         Json
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  session          Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  response        Json
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  session         Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@unique([sessionId, boundaryEventId])
   @@map("boundary_decisions")
 }
 
 model StationSchedule {
-  id        String   @id @default(uuid()) @db.Uuid
-  trackId   String   @map("track_id") @db.Uuid
-  startsAt  DateTime @unique @map("starts_at") @db.Timestamptz(6)
-  endsAt    DateTime @map("ends_at") @db.Timestamptz(6)
-  revision  BigInt
-  locked    Boolean  @default(false)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  track     Track    @relation(fields: [trackId], references: [id])
+  id               String            @id @default(uuid()) @db.Uuid
+  trackId          String            @map("track_id") @db.Uuid
+  startsAt         DateTime          @unique @map("starts_at") @db.Timestamptz(6)
+  endsAt           DateTime          @map("ends_at") @db.Timestamptz(6)
+  revision         BigInt
+  locked           Boolean           @default(false)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  track            Track             @relation(fields: [trackId], references: [id])
+  broadcastSegment BroadcastSegment?
 
   @@index([startsAt, endsAt])
   @@map("station_schedule")
+}
+
+model BroadcastSegment {
+  id                String               @id @default(uuid()) @db.Uuid
+  sequence          BigInt               @unique @default(autoincrement())
+  kind              BroadcastSegmentKind
+  trackId           String?              @map("track_id") @db.Uuid
+  editorialItemId   String?              @map("editorial_item_id") @db.Uuid
+  stationScheduleId String?              @unique @map("station_schedule_id") @db.Uuid
+  startsAt          DateTime             @unique @map("starts_at") @db.Timestamptz(6)
+  endsAt            DateTime             @map("ends_at") @db.Timestamptz(6)
+  visualIds         String[]             @default([]) @map("visual_ids") @db.Uuid
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  track             Track?               @relation(fields: [trackId], references: [id], onDelete: Restrict)
+  editorialItem     EditorialItem?       @relation(fields: [editorialItemId], references: [id], onDelete: Restrict)
+  stationSchedule   StationSchedule?     @relation(fields: [stationScheduleId], references: [id], onDelete: SetNull)
+
+  @@index([startsAt, endsAt])
+  @@index([kind, endsAt])
+  @@map("broadcast_segments")
 }
 
 model NewsCluster {
@@ -328,18 +380,18 @@ model NewsClusterDocument {
 }
 
 model EditorialGenerationRun {
-  id                String        @id @default(uuid()) @db.Uuid
-  editorialItemId   String?       @map("editorial_item_id") @db.Uuid
-  stage             String
-  model             String
-  promptVersion     String        @map("prompt_version")
-  inputHash         String        @map("input_hash")
-  output            Json?
-  validationIssues  Json          @default("[]") @map("validation_issues")
-  status            String
-  error             String?
-  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  editorialItem     EditorialItem? @relation(fields: [editorialItemId], references: [id], onDelete: SetNull)
+  id               String         @id @default(uuid()) @db.Uuid
+  editorialItemId  String?        @map("editorial_item_id") @db.Uuid
+  stage            String
+  model            String
+  promptVersion    String         @map("prompt_version")
+  inputHash        String         @map("input_hash")
+  output           Json?
+  validationIssues Json           @default("[]") @map("validation_issues")
+  status           String
+  error            String?
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  editorialItem    EditorialItem? @relation(fields: [editorialItemId], references: [id], onDelete: SetNull)
 
   @@index([editorialItemId, createdAt(sort: Desc)])
   @@map("editorial_generation_runs")
@@ -383,11 +435,11 @@ model FeatureFlag {
 }
 
 model AdminSession {
-  id        String   @id @default(uuid()) @db.Uuid
-  tokenHash String   @unique @map("token_hash")
-  csrfHash  String   @map("csrf_hash")
-  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id         String   @id @default(uuid()) @db.Uuid
+  tokenHash  String   @unique @map("token_hash")
+  csrfHash   String   @map("csrf_hash")
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
 
   @@index([expiresAt])
@@ -395,14 +447,14 @@ model AdminSession {
 }
 
 model AdminAudit {
-  id          String   @id @default(uuid()) @db.Uuid
-  adminLabel  String   @default("owner") @map("admin_label")
-  action      String
-  entityType  String   @map("entity_type")
-  entityId    String?  @map("entity_id")
-  summary     Json     @default("{}")
-  requestId   String   @map("request_id")
-  occurredAt  DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  id         String   @id @default(uuid()) @db.Uuid
+  adminLabel String   @default("owner") @map("admin_label")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  summary    Json     @default("{}")
+  requestId  String   @map("request_id")
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
 
   @@index([occurredAt(sort: Desc)])
   @@map("admin_audit")

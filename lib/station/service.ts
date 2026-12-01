@@ -5,7 +5,6 @@ import type {
   EditorialCandidate,
   SessionSnapshot,
   StationState,
-  VisualAsset,
 } from "@/lib/domain/types";
 import { ServiceError } from "@/lib/api/errors";
 import { getPrisma } from "@/lib/db/client";
@@ -24,6 +23,11 @@ import { chooseVisualSequence } from "@/lib/visuals/matcher";
 
 const sessionExpiry = (date: Date) => new Date(date.getTime() + 24 * 60 * 60 * 1_000);
 const plainJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+const broadcastInclude = {
+  track: true,
+  editorialItem: { include: { primaryVisual: true, audioAssets: { orderBy: { createdAt: "desc" as const }, take: 1 } } },
+} satisfies Prisma.BroadcastSegmentInclude;
+type DbBroadcastSegment = Prisma.BroadcastSegmentGetPayload<{ include: typeof broadcastInclude }>;
 
 function degradedDemoState(now: Date): StationState {
   return { ...getDemoStationState(now), newsHeadlines: [], stationStatus: "DEGRADED" };
@@ -33,23 +37,18 @@ export async function getStationState(now = new Date()): Promise<StationState> {
   if (isDemoMode()) return getDemoStationState(now);
   try {
     const prisma = getPrisma();
-    const current = await prisma.stationSchedule.findFirst({
-      where: { startsAt: { lte: now }, endsAt: { gt: now }, track: { active: true } },
-      include: { track: true },
+    const current = await prisma.broadcastSegment.findFirst({
+      where: { startsAt: { lte: now }, endsAt: { gt: now } },
+      include: broadcastInclude,
       orderBy: { startsAt: "desc" },
     });
     if (!current) return degradedDemoState(now);
-    const next = await prisma.stationSchedule.findFirst({
-      where: { startsAt: { gte: current.endsAt }, track: { active: true } },
-      include: { track: true },
-      orderBy: { startsAt: "asc" },
-    });
     const headlineCutoff = new Date(now.getTime() - 72 * 60 * 60 * 1_000);
-    const [dbVisuals, flags, headlineDocuments] = await Promise.all([
-      prisma.visualAsset.findMany({
-        where: { safeForDisplay: true, rightsStatus: { not: "UNKNOWN" } },
-        take: 80,
-        orderBy: { createdAt: "desc" },
+    const [next, flags, headlineDocuments] = await Promise.all([
+      prisma.broadcastSegment.findFirst({
+        where: { startsAt: { gte: current.endsAt } },
+        include: broadcastInclude,
+        orderBy: { startsAt: "asc" },
       }),
       prisma.featureFlag.findMany(),
       prisma.sourceDocument.findMany({
@@ -65,28 +64,51 @@ export async function getStationState(now = new Date()): Promise<StationState> {
         take: 48,
       }),
     ]);
-    const track = mapTrack(current.track);
-    let visuals: VisualAsset[] = dbVisuals.slice(0, 1).map(mapVisual);
-    if (dbVisuals.length > 0) {
-      visuals = chooseVisualSequence({
-        track,
-        visuals: dbVisuals.map(mapVisual),
-        history: [],
-        count: Math.ceil(track.durationSec / 35),
+    const plannedVisualIds = [...new Set([...current.visualIds, ...(next?.visualIds ?? [])])];
+    const dbVisuals = plannedVisualIds.length > 0
+      ? await prisma.visualAsset.findMany({
+          where: { id: { in: plannedVisualIds }, safeForDisplay: true, rightsStatus: { not: "UNKNOWN" } },
+        })
+      : [];
+    const visualMap = new Map(dbVisuals.map((visual) => [visual.id, mapVisual(visual)]));
+    const mapSegment = (segment: DbBroadcastSegment, offsetSec: number): StationState["current"] => {
+      const plannedVisuals = segment.visualIds.flatMap((id) => {
+        const visual = visualMap.get(id);
+        return visual ? [visual] : [];
       });
-    }
+      const timing = {
+        segmentId: segment.id,
+        startsAt: segment.startsAt.toISOString(),
+        endsAt: segment.endsAt.toISOString(),
+        offsetSec,
+      };
+      if (segment.kind === "MUSIC" && segment.track) {
+        return {
+          ...timing,
+          type: "music",
+          track: mapTrack(segment.track),
+          visuals: plannedVisuals.length > 0 ? plannedVisuals : [demoVisuals[Number(segment.sequence % BigInt(demoVisuals.length))]!],
+        };
+      }
+      if (segment.kind === "EDITORIAL" && segment.editorialItem) {
+        const item = mapEditorial(segment.editorialItem);
+        return {
+          ...timing,
+          type: "editorial",
+          item,
+          visuals: plannedVisuals.length > 0 ? plannedVisuals : item.visual ? [item.visual] : [demoVisuals[Number(segment.sequence % BigInt(demoVisuals.length))]!],
+        };
+      }
+      throw new Error(`Invalid broadcast segment ${segment.id}.`);
+    };
     const flag = (key: string, fallback: boolean) => flags.find((item) => item.key === key)?.enabled ?? fallback;
     return {
       serverUtc: now.toISOString(),
-      scheduleRevision: Number(current.revision),
-      currentTrack: track,
-      nextTrack: next ? mapTrack(next.track) : track,
-      offsetSec: Math.max(0, (now.getTime() - current.startsAt.getTime()) / 1_000),
-      visuals: visuals.length > 0
-        ? visuals
-        : chooseVisualSequence({ track, visuals: demoVisuals, history: [], count: Math.ceil(track.durationSec / 35) }),
+      scheduleRevision: Number(current.sequence),
+      current: mapSegment(current, Math.max(0, (now.getTime() - current.startsAt.getTime()) / 1_000)),
+      next: next ? mapSegment(next, 0) : null,
       newsHeadlines: selectNewsHeadlines(headlineDocuments, { now }),
-      stationStatus: current.track.provider === "SIGNAL_DEMO" ? "DEMO" : "LIVE",
+      stationStatus: current.track?.provider === "SIGNAL_DEMO" ? "DEMO" : "LIVE",
       featureFlags: {
         news: flag("news", true),
         culture: flag("culture", true),

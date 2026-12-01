@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { zodTextFormat } from "openai/helpers/zod";
 import { buildJamendoFeaturedUrl, parseJamendoTracks } from "@/lib/providers/jamendo";
 import { MetProvider, parseMetObject } from "@/lib/providers/met";
 import { parseAicResponse } from "@/lib/providers/aic";
 import { parseNasaResponse } from "@/lib/providers/nasa";
-import { parseEditorialDraft } from "@/lib/providers/openai-editorial";
+import { editorialDraftSchema, parseEditorialDraft, parseEditorialVerification } from "@/lib/providers/openai-editorial";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -88,6 +89,27 @@ describe("external provider schemas", () => {
   it("validates structured editorial output and rejects invented shape", () => {
     const valid = { title: "A public archive maps the night", dek: "A measured update.", radioScript: "A public observatory released a source-linked map today. The collection is available for researchers and the public.", webBodyMd: "The observatory published the dataset.", topics: ["science"], entities: ["Observatory"], places: [], claims: [{ text: "The dataset was published.", sourceUrls: ["https://example.org/release"] }], confidence: 0.92, sensitivity: "LOW" };
     expect(parseEditorialDraft(valid).confidence).toBe(0.92);
+    expect(parseEditorialVerification({ ...valid, profileFit: true, profileReason: "Material public relevance for a global audience." }).profileFit).toBe(true);
+    expect(() => parseEditorialVerification(valid)).toThrow();
     expect(() => parseEditorialDraft({ title: "No sources" })).toThrow();
+  });
+
+  it("emits an OpenAI-compatible source URL schema while retaining HTTP validation", () => {
+    const format = zodTextFormat(editorialDraftSchema, "signal_editorial_draft");
+
+    expect(format).toMatchObject({ type: "json_schema", strict: true });
+    expect(JSON.stringify(format)).not.toContain('"format":"uri"');
+    expect(() => parseEditorialDraft({
+      title: "A public archive maps the night",
+      dek: "A measured update.",
+      radioScript: "A public observatory released a source-linked map today. The collection is available for researchers and the public.",
+      webBodyMd: "The observatory published the dataset.",
+      topics: ["science"],
+      entities: [],
+      places: [],
+      claims: [{ text: "The dataset was published.", sourceUrls: ["javascript:alert(1)"] }],
+      confidence: 0.92,
+      sensitivity: "LOW",
+    })).toThrow();
   });
 });

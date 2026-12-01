@@ -8,6 +8,9 @@ const voiceSchema = z.enum(["alloy", "ash", "ballad", "coral", "echo", "sage", "
 export const createSessionSchema = z.object({}).strict();
 export const stationSettingsUpdateSchema = z.object({
   newsMode: newsModeSchema.optional(),
+  newsAutomationEnabled: z.boolean().optional(),
+  operationsPaused: z.boolean().optional(),
+  editorialProfile: z.string().trim().min(80).max(8_000).optional(),
   editorialModel: modelIdSchema.optional(),
   newsWriterPrompt: z.string().trim().min(80).max(8_000).optional(),
   newsVerifierPrompt: z.string().trim().min(80).max(8_000).optional(),
@@ -67,6 +70,32 @@ export const adminTrackImportSchema = z
 export const adminTrackDiscoverySchema = z
   .object({ limit: z.number().int().min(8).max(100).default(48) })
   .strict();
+
+const newsFeedFields = {
+  publisher: z.string().trim().min(2).max(120),
+  url: z.url().max(2_000),
+  quality: z.number().min(0).max(1),
+  active: z.boolean(),
+};
+
+export const adminNewsFeedCreateSchema = z
+  .object({
+    publisher: newsFeedFields.publisher,
+    url: newsFeedFields.url,
+    quality: newsFeedFields.quality.default(0.7),
+    active: newsFeedFields.active.default(true),
+  })
+  .strict();
+
+export const adminNewsFeedUpdateSchema = z
+  .object({
+    publisher: newsFeedFields.publisher.optional(),
+    url: newsFeedFields.url.optional(),
+    quality: newsFeedFields.quality.optional(),
+    active: newsFeedFields.active.optional(),
+  })
+  .strict()
+  .refine((input) => Object.keys(input).length > 0, "At least one feed field is required.");
 
 export const adminVisualUpdateSchema = z
   .object({

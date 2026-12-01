@@ -12,7 +12,7 @@ pnpm test:e2e
 pnpm deploy:release
 ```
 
-The release builds immutable images, applies forward-only Prisma migrations, idempotently seeds fallback records, creates the private speech bucket, refreshes six hours of music, starts web/cron, and runs API/audio/attribution smoke checks.
+The release builds immutable images, applies forward-only Prisma migrations, idempotently seeds fallback records, creates the private speech bucket, refreshes six hours of music plus the shared 90-minute broadcast timeline, starts web/cron, and runs API/audio/attribution smoke checks.
 
 ## Domain and tunnel
 
@@ -40,7 +40,7 @@ Edit `.env.production` and redeploy after setting:
 - `JAMENDO_CLIENT_ID` for catalog import;
 - `OPENAI_API_KEY` for NEWS validation and speech;
 - `OPENAI_*` model and voice variables only as first-boot defaults; after migration, model, prompts, voices and delivery style are versioned in `/admin` → Voice & style;
-- `NEWS_FEEDS_JSON` only with reviewed RSS/Atom or documented API sources.
+- `NEWS_FEEDS_JSON` only with reviewed RSS/Atom sources. It bootstraps an empty registry; afterward `/admin` → News sources is authoritative.
 
 Never place these values in a `NEXT_PUBLIC_` variable. Never commit either production secret file.
 
@@ -68,7 +68,26 @@ pnpm providers:smoke
 
 The admin Operations page exposes recent jobs and manual bounded runs. Failed jobs do not partially publish editorial content.
 
+The red **Full stop** breaker at the top of `/admin` is the station-wide cost stop. Engaging it preserves prompts, sources, voices and every other setting, but prevents all scheduled jobs, manual job runs, provider imports, OpenAI script generation and OpenAI speech generation from starting. A job already inside its provider call may finish; later jobs are skipped before a run or provider client is opened. The public site stays reachable and the already materialized broadcast future winds down normally. Releasing Full stop resumes work on the next scheduler cycle.
+
 Voice/style changes apply only to new generations. The owner console increments separate editorial-prompt and speech-instruction revisions; existing scripts and cached audio remain immutable. The OpenAI API key is never returned to the browser or stored in station settings.
+
+NEWS automation starts disabled after migration. Review `/admin` → Voice & style and News sources, then enable Automatic news in Overview. Safe low/medium-sensitivity items at 85% confidence or higher proceed through cached TTS and publication. High-sensitivity, low-confidence, or otherwise exceptional items remain in Editorial review; profile mismatches are rejected. Disabling a source preserves imported documents and audit history.
+
+### Automation cadence
+
+- RSS/Atom ingestion: every 10 minutes.
+- NEWS script building and policy validation: every 15 minutes.
+- TTS generation, cache and automatic publication: every 10 minutes.
+- Music schedule and global broadcast materialization: every 15 minutes. It keeps six hours of music order and 90 minutes of exact music/editorial/visual timing ahead.
+
+These jobs are independent and idempotent. A brand-new feed item may therefore need several cycles before airtime; in the worst phase alignment, the full ingest → script → TTS/publication → broadcast-plan path can approach 50 minutes. No listener action and no per-news approval is required for items that pass the automatic gates.
+
+### One global signal
+
+`GET /api/station/state` is the timing authority. It returns the current and next persisted segment, server UTC and the current offset. New listeners join the item already on air; simultaneous listeners receive the same segment and visual sequence. The browser corrects drift every 15 seconds and after focus/visibility changes. Pause is local, but Play always returns to live.
+
+The planner never changes the item already on air. Admin cadence or manual-order changes take effect at a safe future boundary after the next schedule rebuild. The old per-session boundary API is intentionally disabled with `409 GLOBAL_SIGNAL_ONLY`.
 
 ## Backup and restore
 

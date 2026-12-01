@@ -5,9 +5,18 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { ServiceError } from "@/lib/api/errors";
 import { getEnv } from "@/lib/env";
-import type { EditorialDraft, EditorialModel } from "@/lib/providers/types";
+import type { EditorialDraft, EditorialModel, EditorialVerification } from "@/lib/providers/types";
 
-const editorialDraftSchema = z.object({
+const sourceUrlSchema = z.string().trim().min(8).max(2_000).refine((value) => {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+}, "Source URL must be an absolute HTTP(S) URL.");
+
+export const editorialDraftSchema = z.object({
   title: z.string().trim().min(5).max(180),
   dek: z.string().trim().min(5).max(280),
   radioScript: z.string().trim().min(40).max(2_000),
@@ -15,13 +24,22 @@ const editorialDraftSchema = z.object({
   topics: z.array(z.string().trim().min(1).max(60)).min(1).max(12),
   entities: z.array(z.string().trim().min(1).max(100)).max(20),
   places: z.array(z.string().trim().min(1).max(100)).max(12),
-  claims: z.array(z.object({ text: z.string().trim().min(5).max(500), sourceUrls: z.array(z.url()).min(1).max(5) })).min(1).max(12),
+  claims: z.array(z.object({ text: z.string().trim().min(5).max(500), sourceUrls: z.array(sourceUrlSchema).min(1).max(5) })).min(1).max(12),
   confidence: z.number().min(0).max(1),
   sensitivity: z.enum(["LOW", "MEDIUM", "HIGH"]),
 }).strict();
 
+export const editorialVerificationSchema = editorialDraftSchema.extend({
+  profileFit: z.boolean(),
+  profileReason: z.string().trim().min(10).max(500),
+}).strict();
+
 export function parseEditorialDraft(value: unknown): EditorialDraft {
   return editorialDraftSchema.parse(value);
+}
+
+export function parseEditorialVerification(value: unknown): EditorialVerification {
+  return editorialVerificationSchema.parse(value);
 }
 
 export class OpenAiEditorialModel implements EditorialModel {
@@ -34,26 +52,26 @@ export class OpenAiEditorialModel implements EditorialModel {
     this.model = model ?? env.OPENAI_EDITORIAL_MODEL;
   }
 
-  private async complete(system: string, input: unknown) {
+  private async complete<T>(system: string, input: unknown, schema: z.ZodType<T>, formatName: string): Promise<T> {
     const response = await this.client.responses.parse({
       model: this.model,
       instructions: system,
       input: JSON.stringify(input),
-      text: { format: zodTextFormat(editorialDraftSchema, "signal_editorial_draft") },
+      text: { format: zodTextFormat(schema, formatName) },
     });
     try {
       if (!response.output_parsed) throw new Error("No parsed editorial output.");
-      return parseEditorialDraft(response.output_parsed);
+      return schema.parse(response.output_parsed);
     } catch (error) {
       throw new ServiceError("EDITORIAL_MODEL_INVALID", `Editorial model returned invalid JSON: ${String(error)}`, 502, true);
     }
   }
 
   generate(system: string, input: Record<string, unknown>) {
-    return this.complete(system, input);
+    return this.complete(system, input, editorialDraftSchema, "signal_editorial_draft");
   }
 
   verify(system: string, draft: EditorialDraft, sources: Array<Record<string, unknown>>) {
-    return this.complete(system, { draft, sources });
+    return this.complete(system, { draft, sources }, editorialVerificationSchema, "signal_editorial_verification");
   }
 }

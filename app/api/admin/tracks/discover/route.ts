@@ -5,12 +5,14 @@ import { errorResponse, jsonWithRequestId, requestId } from "@/lib/api/errors";
 import { authorizeAdminRequest } from "@/lib/auth/admin-request";
 import { adminTrackDiscoverySchema } from "@/lib/domain/schemas";
 import { JamendoProvider } from "@/lib/providers/jamendo";
+import { assertOperationsActive } from "@/lib/station/operations";
 
 export async function POST(request: Request) {
   const id = requestId(request);
   try {
     await authorizeAdminRequest(request, true);
     const input = adminTrackDiscoverySchema.parse(await parseJsonBody(request, 2_000));
+    await assertOperationsActive();
     const tracks = await new JamendoProvider().featuredMix(input.limit);
     const result = await importTracks(tracks, false);
     await recordAudit({

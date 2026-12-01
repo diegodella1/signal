@@ -60,9 +60,14 @@ export type EditorialDraft = {
   sensitivity: "LOW" | "MEDIUM" | "HIGH";
 };
 
+export type EditorialVerification = EditorialDraft & {
+  profileFit: boolean;
+  profileReason: string;
+};
+
 export interface EditorialModel {
   generate(system: string, input: Record<string, unknown>): Promise<EditorialDraft>;
-  verify(system: string, draft: EditorialDraft, sources: Array<Record<string, unknown>>): Promise<EditorialDraft>;
+  verify(system: string, draft: EditorialDraft, sources: Array<Record<string, unknown>>): Promise<EditorialVerification>;
 }
 
 export type SpeechResult = { bytes: Uint8Array; mimeType: "audio/mpeg"; model: string; voice: string };

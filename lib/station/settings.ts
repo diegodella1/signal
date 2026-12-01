@@ -4,6 +4,7 @@ import type { NewsMode } from "@/lib/domain/types";
 import { getPrisma } from "@/lib/db/client";
 import { getEnv, isDemoMode } from "@/lib/env";
 import {
+  defaultEditorialProfile,
   defaultNewsVerifierPrompt,
   defaultNewsWriterPrompt,
   defaultTtsInstructions,
@@ -19,6 +20,9 @@ function defaults(): StationSettings {
   const env = getEnv();
   return {
     newsMode: "BALANCED",
+    newsAutomationEnabled: false,
+    operationsPaused: false,
+    editorialProfile: defaultEditorialProfile,
     editorialModel: env.OPENAI_EDITORIAL_MODEL,
     newsWriterPrompt: defaultNewsWriterPrompt,
     newsVerifierPrompt: defaultNewsVerifierPrompt,
@@ -34,6 +38,9 @@ function defaults(): StationSettings {
 
 const toSettings = (row: StationSettings): StationSettings => ({
   newsMode: row.newsMode,
+  newsAutomationEnabled: row.newsAutomationEnabled,
+  operationsPaused: row.operationsPaused,
+  editorialProfile: row.editorialProfile,
   editorialModel: row.editorialModel,
   newsWriterPrompt: row.newsWriterPrompt,
   newsVerifierPrompt: row.newsVerifierPrompt,
@@ -51,6 +58,9 @@ function createData(overrides: StationSettingsUpdate = {}) {
   return {
     id: "global",
     newsMode: value.newsMode,
+    newsAutomationEnabled: value.newsAutomationEnabled,
+    operationsPaused: value.operationsPaused,
+    editorialProfile: value.editorialProfile,
     editorialModel: value.editorialModel,
     newsWriterPrompt: value.newsWriterPrompt,
     newsVerifierPrompt: value.newsVerifierPrompt,
@@ -85,7 +95,7 @@ export async function getStationNewsMode(): Promise<NewsMode> {
 export async function updateStationSettings(input: StationSettingsUpdate): Promise<StationSettings> {
   if (isDemoMode()) {
     const current = globalThis.__signalStationSettings ?? defaults();
-    const editorialChanged = ["editorialModel", "newsWriterPrompt", "newsVerifierPrompt"].some(
+    const editorialChanged = ["editorialProfile", "editorialModel", "newsWriterPrompt", "newsVerifierPrompt"].some(
       (key) => key in input && input[key as keyof StationSettingsUpdate] !== current[key as keyof StationSettings],
     );
     const ttsChanged = ["ttsModel", "ttsVoice", "ttsFallbackModel", "ttsFallbackVoice", "ttsInstructions"].some(
@@ -103,7 +113,7 @@ export async function updateStationSettings(input: StationSettingsUpdate): Promi
   const activeSince = new Date(Date.now() - 24 * 60 * 60 * 1_000);
   return getPrisma().$transaction(async (tx) => {
     const current = await tx.stationConfig.upsert({ where: { id: "global" }, create: createData(), update: {} });
-    const editorialChanged = ["editorialModel", "newsWriterPrompt", "newsVerifierPrompt"].some(
+    const editorialChanged = ["editorialProfile", "editorialModel", "newsWriterPrompt", "newsVerifierPrompt"].some(
       (key) => key in input && input[key as keyof StationSettingsUpdate] !== current[key as keyof StationSettings],
     );
     const ttsChanged = ["ttsModel", "ttsVoice", "ttsFallbackModel", "ttsFallbackVoice", "ttsInstructions"].some(

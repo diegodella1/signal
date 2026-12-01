@@ -1,13 +1,17 @@
-import { expect, test } from "@playwright/test";
+import { expect, request as playwrightRequest, test } from "@playwright/test";
 
 test.setTimeout(90_000);
 
-test("listener sees the live HUD, starts playback and recovers a boundary", async ({ page }) => {
+test("listener sees the live HUD, starts playback and rejoins the global signal", async ({ page }) => {
+  const legacyBoundaryRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/boundary")) legacyBoundaryRequests.push(request.url());
+  });
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "SIGNAL" })).toBeVisible();
   await expect(page.locator(".signal-player")).toHaveAttribute("data-hydrated", "true", { timeout: 30_000 });
   await expect(page.getByText("Source monitor", { exact: true })).toHaveCount(0);
-  await expect(page.locator(".track-credit")).toContainText("synthetic SIGNAL demo tone");
+  await expect(page.locator(".track-credit, .editorial-card").first()).toBeVisible();
   await expect(page.locator(".visual-caption")).toContainText("original SIGNAL fallback");
   const newsCrawler = page.getByRole("region", { name: "Latest news" });
   await expect(newsCrawler).toBeVisible();
@@ -31,37 +35,88 @@ test("listener sees the live HUD, starts playback and recovers a boundary", asyn
   await playButton.click();
   await expect((await sessionResponse).ok()).toBe(true);
   const audio = page.locator("audio");
-  await expect(audio).toHaveAttribute("src", /\/api\/demo\/audio\/track-\d+/, { timeout: 30_000 });
-  await expect(page.locator(".track-title")).toBeVisible();
-  expect((await page.locator(".track-title").textContent())?.trim().length).toBeGreaterThan(0);
-  const previousSource = await audio.getAttribute("src");
-  const boundaryResponse = page.waitForResponse((response) => response.url().includes("/boundary") && response.request().method() === "POST", { timeout: 45_000 });
-  await audio.evaluate((element) => {
-    const audioElement = element as HTMLAudioElement;
-    audioElement.pause();
-    audioElement.dispatchEvent(new Event("ended", { bubbles: true }));
-  });
-  await expect((await boundaryResponse).ok()).toBe(true);
-  await expect.poll(() => audio.getAttribute("src"), { timeout: 30_000 }).not.toBe(previousSource);
+  await expect(audio).toHaveAttribute("src", /\/api\/demo\/audio\/(?:track|news|culture)-\d+/, { timeout: 30_000 });
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByRole("button", { name: "Play" })).toBeEnabled();
+  const liveStateResponse = page.waitForResponse(
+    (response) => response.url().endsWith("/api/station/state") && response.request().method() === "GET",
+    { timeout: 45_000 },
+  );
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect((await liveStateResponse).ok()).toBe(true);
+  expect(legacyBoundaryRequests).toEqual([]);
 });
 
-test("visual rotation changes the image and settles to one rendered layer", async ({ page }) => {
-  await page.clock.install();
+test("two listeners resolve the same global segment and live position", async ({}, testInfo) => {
+  const baseURL = testInfo.project.use.baseURL;
+  if (typeof baseURL !== "string") throw new Error("Playwright baseURL is required.");
+  const contextA = await playwrightRequest.newContext({ baseURL });
+  const contextB = await playwrightRequest.newContext({ baseURL });
+  await contextA.get("/api/station/state");
+
+  await expect.poll(async () => {
+    const [responseA, responseB] = await Promise.all([
+      contextA.get("/api/station/state", { headers: { "Cache-Control": "no-cache" } }),
+      contextB.get("/api/station/state", { headers: { "Cache-Control": "no-cache" } }),
+    ]);
+    const [listenerA, listenerB] = await Promise.all([responseA.json(), responseB.json()]);
+    return listenerA.current.segmentId === listenerB.current.segmentId
+      && Math.abs(listenerA.current.offsetSec - listenerB.current.offsetSec) < 1;
+  }, { timeout: 20_000 }).toBe(true);
+
+  await Promise.all([contextA.dispose(), contextB.dispose()]);
+});
+
+test("global visual renders as one settled layer", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator(".signal-player")).toHaveAttribute("data-hydrated", "true", { timeout: 30_000 });
   const current = page.locator('[data-visual-layer="current"]');
   await expect(current).toHaveCount(1);
-  await expect(page.locator(".visual-stage")).toHaveAttribute("data-visual-count", "3");
-  const firstSource = await current.getAttribute("src");
+  await expect(current).toHaveAttribute("src", /\/fallback\/field-\d+\.svg/);
+  await expect(page.locator('[data-visual-layer="outgoing"]')).toHaveCount(0);
+});
 
-  await page.clock.runFor(35_000);
-  const activeVisual = page.locator('[data-visual-layer="current"], [data-visual-layer="incoming"]').first();
-  const outgoing = page.locator('[data-visual-layer="outgoing"]');
-  await expect.poll(() => activeVisual.getAttribute("src"), { timeout: 20_000 }).not.toBe(firstSource);
+test("TV layout keeps readable controls and metadata inside overscan-safe bounds", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "TV breakpoints are covered once by the desktop browser project.");
 
-  await page.clock.runFor(1_300);
-  await expect(outgoing).toHaveCount(0);
-  await expect(page.locator('[data-visual-layer="current"]')).toHaveCount(1);
+  const televisionViewports = [
+    { label: "720p", width: 1280, height: 720 },
+    { label: "1080p", width: 1920, height: 1080 },
+    { label: "4K", width: 3840, height: 2160 },
+  ];
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".signal-player")).toBeVisible({ timeout: 30_000 });
+
+  for (const viewport of televisionViewports) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
+    const [brand, live, strip, play] = await Promise.all([
+      page.locator(".station-brand").boundingBox(),
+      page.locator(".station-live").boundingBox(),
+      page.locator(".broadcast-strip").boundingBox(),
+      page.getByRole("button", { name: "Play SIGNAL" }).boundingBox(),
+    ]);
+    expect(brand?.x, `${viewport.label} brand safe area`).toBeGreaterThanOrEqual(viewport.width * 0.04);
+    expect(live ? viewport.width - live.x - live.width : 0, `${viewport.label} live safe area`).toBeGreaterThanOrEqual(viewport.width * 0.04);
+    expect(strip?.x, `${viewport.label} transport safe area`).toBeGreaterThanOrEqual(viewport.width * 0.04);
+    expect(strip ? viewport.height - strip.y - strip.height : 0, `${viewport.label} bottom safe area`).toBeGreaterThanOrEqual(viewport.height * 0.04);
+    expect(play?.width, `${viewport.label} play width`).toBeGreaterThanOrEqual(56);
+    expect(play?.height, `${viewport.label} play height`).toBeGreaterThanOrEqual(56);
+
+    const styles = await page.evaluate(() => ({
+      credit: Number.parseFloat(getComputedStyle(document.querySelector(".visual-credit")!).fontSize),
+      headline: Number.parseFloat(getComputedStyle(document.querySelector(".signal-ticker-item > span")!).fontSize),
+      detailsOpacity: Number.parseFloat(getComputedStyle(document.querySelector(".transport-details")!).opacity),
+      detailsVisibility: getComputedStyle(document.querySelector(".transport-details")!).visibility,
+    }));
+    expect(styles.credit, `${viewport.label} credit size`).toBeGreaterThanOrEqual(12);
+    expect(styles.headline, `${viewport.label} headline size`).toBeGreaterThanOrEqual(28);
+    expect(styles.detailsOpacity, `${viewport.label} transport opacity`).toBe(1);
+    expect(styles.detailsVisibility, `${viewport.label} transport visibility`).toBe("visible");
+  }
 });
 
 test("owner can sign in and reorder the station", async ({ page }) => {
@@ -101,4 +156,16 @@ test("owner can sign in and reorder the station", async ({ page }) => {
     await expect(card).toHaveAttribute("data-visual-status", "ready");
     await expect.poll(() => card.locator("img").evaluate((image) => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
   }
+
+  await page.getByRole("button", { name: "Operations" }).click();
+  const fullStop = page.getByRole("button", { name: "Engage Full stop" });
+  await expect(fullStop).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await fullStop.click();
+  await expect(page.getByRole("heading", { name: "Full stop engaged" })).toBeVisible();
+  await expect(page.locator(".operation-actions button").first()).toBeDisabled();
+
+  await page.getByRole("button", { name: "Resume operations" }).click();
+  await expect(page.getByRole("heading", { name: "Automation running" })).toBeVisible();
+  await expect(page.locator(".operation-actions button").first()).toBeEnabled();
 });
